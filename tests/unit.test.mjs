@@ -355,3 +355,21 @@ test('emailOutcomeMessage: says what happened to the mail', async () => {
   assert.match(bad, /Reden: Resend API error 422/);
   assert.doesNotMatch(bad, /:outbox_tray:/);
 });
+
+test('v4 tags: only tags may be added to the script', async () => {
+  const { onlyTagsAdded, stripTags, tagStats, buildTagPrompt } = await import('../lib/scriptTagsCore.js');
+  const src = 'Bij Bakkerij Jansen is het brood vers. Nu twee voor één!';
+  assert.ok(onlyTagsAdded(src, '[warmly] Bij Bakkerij Jansen is het brood vers. [excited] Nu twee voor één!'));
+  assert.ok(onlyTagsAdded(src, 'Bij Bakkerij Jansen is het brood vers. [pause] Nu twee voor één!'));
+  assert.ok(!onlyTagsAdded(src, '[warmly] Bij Bakkerij Jansen is het brood heel vers. Nu twee voor één!'));
+  assert.ok(!onlyTagsAdded(src, '[warmly] Bij Bakkerij Jansen is het brood vers.'));
+  assert.ok(!onlyTagsAdded(src, '[warmly Bij Bakkerij Jansen is het brood vers. Nu twee voor één!'));
+  assert.ok(!onlyTagsAdded(src, ''));
+  assert.equal(stripTags('[a] hoi [b, c] wereld').replace(/\s+/g, ' ').trim(), 'hoi wereld');
+  assert.deepEqual(tagStats('[a] hoi [b] wereld [pause]'), { count: 3, trailing: true });
+  assert.equal(tagStats('[a] hoi').trailing, false);
+  const p = buildTagPrompt({ context: '- Bedrijf: X', scripts: [{ label: 'Hoofdscript', text: 'Hoi.' }], density: 'licht', instruction: 'rustiger' });
+  assert.match(p, /LICHT/);
+  assert.match(p, /rustiger/);
+  assert.match(p, /ENGELS/);
+});

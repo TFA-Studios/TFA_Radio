@@ -805,6 +805,79 @@ function ScriptDraftsPanel({ brief, onUpdated, cardStyle }) {
 // proposals. Nothing the client edited counts as approved until this panel
 // says so: approve it, or send a counter proposal in the app (the client gets
 // an email and answers on their status page).
+// Adds ElevenLabs v4 audio tags (English) to the locked final script, so it can
+// be pasted straight into ElevenLabs. Only shown once the client has confirmed
+// and any script check is done. The approved script itself is never changed.
+function ScriptTagsPanel({ brief, cardStyle, onUpdated }) {
+  const saved = (() => { try { return brief.scriptTags ? JSON.parse(brief.scriptTags) : null; } catch (e) { return null; } })();
+  const [density, setDensity] = useState('normaal');
+  const [instruction, setInstruction] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(() => { setError(''); setInstruction(''); }, [brief.id]);
+  const mainNow = brief.editedScript !== null && brief.editedScript !== undefined ? brief.editedScript : brief.generatedScript || '';
+  const stale = saved && saved.items && saved.items[0] && String(saved.items[0].source || '').trim() !== String(mainNow || '').trim();
+
+  async function run() {
+    setBusy(true); setError('');
+    try {
+      const res = await fetch(`/api/dashboard/briefs/${brief.id}/script-tags`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ density, instruction }) });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) setError(data.message || 'Dat is niet gelukt. Probeer het opnieuw.');
+      else onUpdated({ id: brief.id, scriptTags: data.scriptTags });
+    } catch (e) { setError('Geen verbinding. Probeer het opnieuw.'); }
+    setBusy(false);
+  }
+  async function clear() {
+    setBusy(true); setError('');
+    try {
+      const res = await fetch(`/api/dashboard/briefs/${brief.id}/script-tags`, { method: 'DELETE' });
+      if (res.ok) onUpdated({ id: brief.id, scriptTags: '' });
+    } catch (e) { /* nothing to do */ }
+    setBusy(false);
+  }
+
+  return (
+    <div style={cardStyle}>
+      <div style={{ fontSize: 14, fontWeight: 700, color: '#1D1D1D' }}>Script met v4-tags (ElevenLabs)</div>
+      <div style={{ ...META_TEXT, marginTop: 2, marginBottom: 12 }}>
+        De AI voegt Engelse audio-tags toe aan het definitieve script, met de brief als context. De Nederlandse tekst blijft precies hetzelfde; het goedgekeurde script wordt niet aangepast.
+      </div>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginBottom: 8 }}>
+        <select value={density} onChange={(e) => setDensity(e.target.value)} disabled={busy} style={{ padding: '6px 8px', fontSize: 13, borderRadius: 6, border: '1px solid #D9D6CB' }} aria-label="Hoeveel tags">
+          <option value="licht">Weinig tags</option>
+          <option value="normaal">Normaal</option>
+          <option value="expressief">Expressief</option>
+        </select>
+        <input value={instruction} onChange={(e) => setInstruction(e.target.value)} disabled={busy} maxLength={600} placeholder="Optioneel: extra aanwijzing, bv. 'iets rustiger' of 'meer energie in de opening'" style={{ flex: 1, minWidth: 220, padding: '6px 8px', fontSize: 13, borderRadius: 6, border: '1px solid #D9D6CB' }} />
+        <button type="button" onClick={run} disabled={busy} style={{ padding: '7px 14px', fontSize: 13, fontWeight: 600, borderRadius: 6, border: 'none', background: '#383209', color: '#fff', cursor: busy ? 'default' : 'pointer', opacity: busy ? 0.6 : 1 }}>
+          {busy ? 'Bezig met taggen…' : saved ? 'Opnieuw genereren' : 'Voeg v4-tags toe'}
+        </button>
+      </div>
+      {error && <div style={{ fontSize: 13, color: '#9B2C2C', marginBottom: 8 }}>{error}</div>}
+      {saved && Array.isArray(saved.items) && (
+        <div style={{ marginTop: 10 }}>
+          {stale && <div style={{ marginBottom: 10 }}><Indicator tone="attention" icon="alert" label="Het script is gewijzigd sinds deze tags: genereer opnieuw" /></div>}
+          <div style={{ ...META_TEXT, marginBottom: 8 }}>Gemaakt op {formatShortDateTime(saved.createdAt)} · {saved.density}</div>
+          {saved.items.map((it, idx) => (
+            <div key={idx} style={{ borderTop: idx ? '1px solid #EEECE3' : 'none', paddingTop: idx ? 10 : 0, marginTop: idx ? 10 : 0 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, marginBottom: 6 }}>
+                <span style={{ fontSize: 13, fontWeight: 600 }}>{it.label} <span style={{ fontWeight: 400, color: '#6B675D' }}>· {it.count} {it.count === 1 ? 'tag' : 'tags'}</span></span>
+                <CopyButton text={it.tagged} />
+              </div>
+              {it.trailing && <div style={{ ...META_TEXT, color: '#9B2C2C', marginBottom: 4 }}>Er staat een tag helemaal aan het einde: die heeft geen effect, haal hem weg.</div>}
+              <div style={SCRIPT_BOX}>{it.tagged}</div>
+            </div>
+          ))}
+          <div style={{ ...META_TEXT, marginTop: 10, fontSize: 11.5 }}>
+            Tags werken per stem anders: luister even na in ElevenLabs. <button type="button" onClick={clear} disabled={busy} style={{ border: 'none', background: 'none', padding: 0, color: '#383209', textDecoration: 'underline', cursor: 'pointer', fontSize: 11.5 }}>Verwijder deze versie</button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function ScriptAuditPanel({ brief, cardStyle, onUpdated }) {
   const changes = scriptChangesOf(brief);
   const status = brief.scriptAuditStatus || '';
@@ -2747,6 +2820,16 @@ export default function DashboardClient({ briefs, readOnly = false }) {
                   </div>
                 );
               })()}
+              {!readOnly && selected.finalizedAt && !scriptCheckState(selected) && (
+                <ScriptTagsPanel
+                  brief={selected}
+                  cardStyle={refCardStyle}
+                  onUpdated={(updated) => {
+                    setRows((cur) => cur.map((b) => (b.id === updated.id ? { ...b, ...updated } : b)));
+                    setSelected((cur) => (cur && cur.id === updated.id ? { ...cur, ...updated } : cur));
+                  }}
+                />
+              )}
 
             </div>
             )}
