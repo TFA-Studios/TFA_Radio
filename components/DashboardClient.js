@@ -10,6 +10,7 @@ import {
 import AutoTextarea from './AutoTextarea';
 import BriefingPanel, { ToneCard } from './BriefingPanel';
 import { EmailStatusPanel } from './ProofPanels';
+import { reminderState, agoLabel, REMINDER_SHOW_AFTER_DAYS } from '../lib/reminders';
 import Indicator from './Indicator';
 import { scriptIndicator, productionIndicator } from './statusIndicators';
 import { profileOfBrief, answersOfBrief } from '../lib/formProfile';
@@ -29,6 +30,23 @@ const RANGES = [
   { key: 'all', label: 'Alles' },
 ];
 const PAGE_SIZE = 25;
+const DONE_PAGE = 25;
+function fmtDay(iso) {
+  const d = new Date(iso || '');
+  if (isNaN(d.getTime())) return '';
+  const sameYear = d.getFullYear() === new Date().getFullYear();
+  try {
+    return new Intl.DateTimeFormat('nl-NL', { day: 'numeric', month: 'short', ...(sameYear ? {} : { year: 'numeric' }) }).format(d).replace(/\./g, '');
+  } catch (e) {
+    return iso.slice(0, 10);
+  }
+}
+// What Danny copies into the invoicing system.
+function trackText(t) {
+  return t ? (t.title || 'Onbekende track') + (t.artist ? ' (' + t.artist + ')' : '') : '';
+}
+const copyBtn = { border: '1px solid #C9C5B9', background: '#FFFFFF', borderRadius: 6, padding: '2px 8px', fontSize: 11.5, fontWeight: 600, cursor: 'pointer', color: '#1D1D1D', flex: 'none' };
+const briefMenuItem = { display: 'block', width: '100%', textAlign: 'left', border: 0, background: 'none', borderRadius: 6, padding: '8px 10px', fontSize: 13, cursor: 'pointer', color: '#1D1D1D' };
 
 // Producer-editable workflow status. Persisted server-side via
 // PATCH /api/dashboard/briefs/:id/status — replaces the old auto-derived
@@ -1102,6 +1120,15 @@ export default function DashboardClient({ briefs, readOnly = false }) {
   // Third view next to the dashboard and the archive: briefs marked as test.
   const [showTests, setShowTests] = useState(false);
   const [archiveBusy, setArchiveBusy] = useState(false);
+  const [remindBusy, setRemindBusy] = useState(false);
+  const [doneFilter, setDoneFilter] = useState('open'); // 'open' = te factureren, 'all'
+  const [doneShown, setDoneShown] = useState(DONE_PAGE);
+  const [invoiceBusy, setInvoiceBusy] = useState(false);
+  const [copied, setCopied] = useState(''); // 'briefId:voice' / 'briefId:music'
+  const [invoiceError, setInvoiceError] = useState('');
+  // Rows ticked in this session stay in "Te factureren" until the filter changes, so a wrong tick can be undone.
+  const [justInvoiced, setJustInvoiced] = useState(() => new Set());
+  const [remindMsg, setRemindMsg] = useState(null); // { ok, text }
   const [archiveError, setArchiveError] = useState('');
   // Row selection for batch archive / restore / delete, and the pending delete confirmation.
   const [checkedIds, setCheckedIds] = useState(() => new Set());
@@ -1219,6 +1246,7 @@ export default function DashboardClient({ briefs, readOnly = false }) {
   // at a time, so opening a brief reads as a focused view instead of a wall
   // of cards to scroll past.
   const [modalTab, setModalTab] = useState('overzicht');
+  const [briefMenuOpen, setBriefMenuOpen] = useState(false);
   // The modal's scrollable content area (see the fixed-height dialog
   // restructure below) — scrolled back to the top on every tab switch so a
   // producer never lands mid-scroll on a tab they just clicked into.
@@ -1562,6 +1590,89 @@ export default function DashboardClient({ briefs, readOnly = false }) {
     }
   }
 
+  // Afgerond: every delivered brief (also archived ones and ones from before
+  // this table existed), newest delivery first. The period filter and the
+  // archive switch above do not apply: Danny needs the full list until
+  // everything is invoiced. Test briefs never count.
+  const doneRows = useMemo(
+    () => rows.filter((b) => b.deliveredAt && !b.isTest).sort((a, b) => (a.deliveredAt < b.deliveredAt ? 1 : a.deliveredAt > b.deliveredAt ? -1 : 0)),
+    [rows]
+  );
+  const toInvoice = doneRows.filter((b) => !b.invoicedAt);
+  const doneVisible = doneFilter === 'open' ? doneRows.filter((b) => !b.invoicedAt || justInvoiced.has(b.id)) : doneRows;
+
+  async function handleInvoiced(ids, invoiced) {
+    if (!ids.length || invoiceBusy) return;
+    setInvoiceBusy(true); setInvoiceError('');
+    const prev = rows;
+    const stamp = invoiced ? new Date().toISOString() : null;
+    setJustInvoiced((cur) => { const n = new Set(cur); ids.forEach((id) => (invoiced ? n.add(id) : n.delete(id))); return n; });
+    // Optimistic: the tick shows at once and is rolled back if the save fails.
+    setRows((cur) => cur.map((b) => (ids.includes(b.id) ? { ...b, invoicedAt: stamp, invoicedBy: '' } : b)));
+    try {
+      const res = await fetch('/api/dashboard/briefs/invoiced', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids, invoiced }),
+      });
+      if (!res.ok) throw new Error('invoiced failed');
+      const data = await res.json();
+      setRows((cur) => cur.map((b) => (data.ids.includes(b.id) ? { ...b, invoicedAt: data.invoicedAt, invoicedBy: data.invoicedBy } : b)));
+    } catch (err) {
+      console.error(err);
+      setRows(prev);
+      setInvoiceError('Opslaan is niet gelukt. Er is niets aangepast.');
+    }
+    setInvoiceBusy(false);
+  }
+  async function copyText(text, key) {
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) await navigator.clipboard.writeText(text);
+      else throw new Error('no clipboard');
+    } catch (e) {
+      // Older browsers / blocked clipboard: fall back to a temporary textarea.
+      const ta = document.createElement('textarea');
+      ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select();
+      try { document.execCommand('copy'); } catch (e2) { /* nothing more to try */ }
+      document.body.removeChild(ta);
+    }
+    setCopied(key);
+    setTimeout(() => setCopied((c) => (c === key ? '' : c)), 1800);
+  }
+  function handleInvoiceAll() {
+    const ids = doneVisible.filter((b) => !b.invoicedAt).map((b) => b.id);
+    if (!ids.length) return;
+    if (typeof window !== 'undefined' && !window.confirm(ids.length + ' ' + (ids.length === 1 ? 'brief' : 'briefs') + ' als gefactureerd markeren?')) return;
+    handleInvoiced(ids, true);
+  }
+
+  // "Herinner klant": one reminder e-mail to the main contact, started by hand
+  // (never automatic). Asks first, so nothing leaves by accident.
+  async function handleRemind(b) {
+    const st = reminderState(b);
+    if (!st.target || !st.canSend || remindBusy) return;
+    const ok = typeof window === 'undefined' || window.confirm(
+      'Herinnering sturen aan ' + b.contactEmail + '?\n\nDe klant wordt gevraagd om ' + st.target.ask + '.' +
+      (st.lastAt ? '\nDe vorige herinnering was ' + agoLabel(st.lastAt) + '.' : '')
+    );
+    if (!ok) return;
+    setRemindBusy(true); setRemindMsg(null);
+    try {
+      const res = await fetch(`/api/dashboard/briefs/${b.id}/remind`, { method: 'POST' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setRemindMsg({ ok: false, text: data.message || 'Versturen is niet gelukt.' });
+      } else {
+        setRows((cur) => cur.map((x) => (x.id === b.id ? data : x)));
+        setSelected((cur) => (cur && cur.id === b.id ? data : cur));
+        setRemindMsg({ ok: true, text: 'Herinnering verstuurd aan ' + b.contactEmail + '.' });
+      }
+    } catch (err) {
+      setRemindMsg({ ok: false, text: 'Geen verbinding. Probeer het opnieuw.' });
+    }
+    setRemindBusy(false);
+    setTimeout(() => setRemindMsg(null), 6000);
+  }
+
   async function handleStatusChange(id, status) {
     const prev = rows;
     // Optimistic update — including inside the open detail overlay, if any.
@@ -1599,6 +1710,28 @@ export default function DashboardClient({ briefs, readOnly = false }) {
             <span role="img" aria-label="Nieuw, nog niet bekeken" title="Nieuw: nog niet bekeken" style={{ width: 8, height: 8, borderRadius: '50%', background: '#E6C858', flex: 'none', boxShadow: '0 0 0 3px rgba(230,200,88,.35)' }} />
           )}
           <span>{b.companyName || 'Nog geen bedrijfsnaam'}</span>
+          {ctx.reminder && ctx.reminder.target && (ctx.reminder.waitingDays >= REMINDER_SHOW_AFTER_DAYS || ctx.reminder.lastAt) && (
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontWeight: 400, fontSize: 12, color: '#6B675D', width: '100%' }}>
+              {ctx.reminder.waitingDays >= REMINDER_SHOW_AFTER_DAYS && <span>Wacht {ctx.reminder.waitingDays} d op klant</span>}
+              {ctx.reminder.lastAt && (
+                <span style={{ color: '#1D1D1D', fontWeight: 600 }}>
+                  {ctx.reminder.count > 1 ? ctx.reminder.count + '× herinnerd, laatst ' : 'Herinnerd '}{agoLabel(ctx.reminder.lastAt)}
+                </span>
+              )}
+              {ctx.reminder.canSend && ctx.reminder.waitingDays >= REMINDER_SHOW_AFTER_DAYS && (
+                <button
+                  type="button"
+                  className="tfa-row-remind"
+                  onClick={(e) => { e.stopPropagation(); handleRemind(b); }}
+                  onKeyDown={(e) => e.stopPropagation()}
+                  disabled={remindBusy}
+                  style={{ border: '1px solid #C9C5B9', background: '#FFFFFF', borderRadius: 6, padding: '2px 8px', fontSize: 11.5, fontWeight: 600, cursor: 'pointer', color: '#1D1D1D' }}
+                >
+                  {ctx.reminder.lastAt ? 'Herinner opnieuw' : 'Herinner'}
+                </button>
+              )}
+            </span>
+          )}
         </div>
       ),
       cellStyle: (b, ctx) => ({ fontWeight: ctx.unseen ? 700 : 600, color: b.companyName ? '#1D1D1D' : '#6B675D' }),
@@ -1631,7 +1764,7 @@ export default function DashboardClient({ briefs, readOnly = false }) {
       // /dashboard/agencies screen. agencyNameOf falls back to "Advision
       // Media" for anything with no agency code attached, same fallback
       // used everywhere else this shows (client emails, status page).
-      key: 'agencyName', label: 'Agency',
+      key: 'agencyName', label: 'Agentschap',
       cell: (b) => agencyNameOf(b),
       cellStyle: (b) => ({ color: b.agencyName ? '#1D1D1D' : '#6B675D' }),
     },
@@ -2094,7 +2227,7 @@ export default function DashboardClient({ briefs, readOnly = false }) {
             </thead>
             <tbody>
               {pageItems.map((b) => {
-                const ctx = { due: deliveryDeadlineMeta(b, b.status), unseen: isUnseenBrief(b) };
+                const ctx = { due: deliveryDeadlineMeta(b, b.status), unseen: isUnseenBrief(b), reminder: readOnly ? null : reminderState(b) };
                 return (
                   <tr key={b.id} onClick={() => handleOpenBrief(b)} onKeyDown={(e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) { e.preventDefault(); handleOpenBrief(b); } }} tabIndex={0} aria-label={'Open brief van ' + (b.companyName || 'klant')} className="tfa-dash-row" data-unseen={ctx.unseen ? '1' : undefined} style={{ borderBottom: '1px solid #EEECE3', cursor: 'pointer', background: ctx.unseen ? '#FBF9EC' : undefined }}>
                     {!readOnly && (
@@ -2127,6 +2260,110 @@ export default function DashboardClient({ briefs, readOnly = false }) {
         </div>
       </div>
 
+      {!readOnly && doneRows.length > 0 && (
+        <section aria-labelledby="tfa-done-title" style={{ marginTop: 34 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10, flexWrap: 'wrap' }}>
+            <h2 id="tfa-done-title" style={{ fontSize: 16, fontWeight: 600, margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
+              Afgerond
+              <span style={{ color: '#6B675D', fontWeight: 400 }}>{toInvoice.length}</span>
+              <span className="tfa-info" tabIndex={0} role="note" aria-label="Uitleg" data-tip="Alle geleverde briefs, ook gearchiveerde. Kopieer stem en muziek voor de factuur en vink daarna af.">ⓘ</span>
+            </h2>
+            <div role="group" aria-label="Afgerond filter" style={{ marginLeft: 'auto', display: 'inline-flex', border: '1px solid #C9C5B9', borderRadius: 999, overflow: 'hidden', background: '#FFFFFF' }}>
+              {[['open', 'Te factureren'], ['all', 'Alles']].map(([k, label]) => (
+                <button key={k} type="button" aria-pressed={doneFilter === k} onClick={() => { setDoneFilter(k); setDoneShown(DONE_PAGE); setJustInvoiced(new Set()); }}
+                  style={{ border: 0, padding: '6px 14px', fontSize: 12.5, cursor: 'pointer', background: doneFilter === k ? '#1D1D1D' : 'transparent', color: doneFilter === k ? '#FFFFFF' : '#1D1D1D' }}>{label}</button>
+              ))}
+            </div>
+          </div>
+          {invoiceError && <div role="alert" style={{ fontSize: 12.5, color: '#C2513F', marginBottom: 8 }}>{invoiceError}</div>}
+          {doneVisible.length === 0 ? (
+            <div style={{ background: '#FFFFFF', border: '1px solid #E3E0D5', borderRadius: 12, padding: '22px 18px', color: '#5C5850', fontSize: 13.5 }}>
+              <b style={{ display: 'block', color: '#1D1D1D', marginBottom: 2 }}>Alles gefactureerd</b>
+              Nieuw geleverde briefs verschijnen hier.
+            </div>
+          ) : (
+            <div style={{ background: '#FFFFFF', border: '1px solid #E3E0D5', borderRadius: 12, overflowX: 'auto' }}>
+              <table className="tfa-dash-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13.5 }}>
+                <thead>
+                  <tr style={{ borderBottom: '1px solid #E3E0D5', textAlign: 'left' }}>
+                    {['Bedrijf', 'Stem', 'Muziek', 'Agentschap', 'Spot', 'Geleverd', 'Geleverd aan'].map((h) => (
+                      <th key={h} style={{ padding: '11px 16px', color: '#5C5850', fontWeight: 500, fontSize: 12.5, whiteSpace: 'nowrap', background: '#FAF9F6' }}>{h}</th>
+                    ))}
+                    <th style={{ padding: '11px 16px', color: '#5C5850', fontWeight: 500, fontSize: 12.5, whiteSpace: 'nowrap', background: '#FAF9F6' }}>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                        Gefactureerd
+                        {toInvoice.length > 0 && doneVisible.some((b) => !b.invoicedAt) && (
+                          <button type="button" onClick={handleInvoiceAll} disabled={invoiceBusy} style={{ border: '1px solid #C9C5B9', background: '#FFFFFF', borderRadius: 6, padding: '2px 8px', fontSize: 11.5, fontWeight: 600, cursor: 'pointer', color: '#1D1D1D' }}>
+                            Alles afvinken
+                          </button>
+                        )}
+                      </span>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {doneVisible.slice(0, doneShown).map((b) => (
+                    <tr key={b.id} className="tfa-dash-row" onClick={() => handleOpenBrief(b)} onKeyDown={(e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) { e.preventDefault(); handleOpenBrief(b); } }} tabIndex={0} aria-label={'Open brief van ' + (b.companyName || 'klant')} style={{ borderBottom: '1px solid #EEECE3', cursor: 'pointer' }}>
+                      <td style={{ padding: '12px 16px', fontWeight: 600, color: b.companyName ? '#1D1D1D' : '#6B675D' }}>{b.companyName || 'Nog geen bedrijfsnaam'}</td>
+                      <td style={{ padding: '12px 16px' }} onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+                        {b.selectedVoiceLabel ? (
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                            <span style={{ fontWeight: 600 }}>{b.selectedVoiceLabel}</span>
+                            <button type="button" aria-label={'Kopieer stem van ' + (b.companyName || 'klant')} onClick={() => copyText(b.selectedVoiceLabel, b.id + ':voice')} style={copyBtn}>{copied === b.id + ':voice' ? 'Gekopieerd' : 'Kopieer'}</button>
+                          </span>
+                        ) : <span style={{ color: '#6B675D' }}>—</span>}
+                      </td>
+                      <td style={{ padding: '12px 16px' }} onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+                        {(() => {
+                          const tracks = parseSelectedTracks(b);
+                          const used = finalTrackOf(b);
+                          if (!tracks.length) return <span style={{ color: '#6B675D' }}>—</span>;
+                          if (used) {
+                            return (
+                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                                <span style={{ fontWeight: 600 }}>{trackText(used)}</span>
+                                <button type="button" aria-label={'Kopieer muziek van ' + (b.companyName || 'klant')} onClick={() => copyText(trackText(used), b.id + ':music')} style={copyBtn}>{copied === b.id + ':music' ? 'Gekopieerd' : 'Kopieer'}</button>
+                              </span>
+                            );
+                          }
+                          // The client picked several tracks and nobody has marked the one that was used.
+                          return (
+                            <select
+                              aria-label={'Welke track is gebruikt voor ' + (b.companyName || 'klant')}
+                              value=""
+                              onChange={(e) => e.target.value && handleMetaChange(b.id, { usedTrackId: e.target.value })}
+                              style={{ fontSize: 12.5, padding: '5px 8px', borderRadius: 6, border: '1px solid #C9C5B9', background: '#FFFFFF', maxWidth: 220 }}
+                            >
+                              <option value="">Kies gebruikte track…</option>
+                              {tracks.map((tr, i) => <option key={tr.id || i} value={tr.id}>{trackText(tr)}</option>)}
+                            </select>
+                          );
+                        })()}
+                      </td>
+                      <td style={{ padding: '12px 16px' }}>{agencyNameOf(b)}</td>
+                      <td style={{ padding: '12px 16px', whiteSpace: 'nowrap' }}>{b.hoofdspotLength || '20'}″{variationsSummaryLabel(b)}</td>
+                      <td style={{ padding: '12px 16px', whiteSpace: 'nowrap' }}>{fmtDay(b.deliveredAt)}</td>
+                      <td style={{ padding: '12px 16px', color: '#5C5850', overflowWrap: 'anywhere' }}>{b.deliveryRecipientEmail || '—'}</td>
+                      <td style={{ padding: '12px 16px', whiteSpace: 'nowrap' }} onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+                        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
+                          <input type="checkbox" checked={!!b.invoicedAt} disabled={invoiceBusy} onChange={(e) => handleInvoiced([b.id], e.target.checked)} aria-label={'Gefactureerd: ' + (b.companyName || 'klant')} />
+                          {b.invoicedAt && <span style={{ fontSize: 12, color: '#6B675D' }} title={b.invoicedBy ? 'Door ' + b.invoicedBy : undefined}>{fmtDay(b.invoicedAt)}</span>}
+                        </label>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {doneVisible.length > doneShown && (
+                <div style={{ padding: '12px 16px', borderTop: '1px solid #EEECE3' }}>
+                  <button type="button" onClick={() => setDoneShown((n) => n + DONE_PAGE)} style={{ border: '1px solid #C9C5B9', borderRadius: 8, background: '#FFFFFF', padding: '6px 12px', fontSize: 12.5, cursor: 'pointer' }}>Toon meer ({doneVisible.length - doneShown})</button>
+                </div>
+              )}
+            </div>
+          )}
+        </section>
+      )}
+
       {deleteAsk && (
         <div
           role="alertdialog"
@@ -2155,6 +2392,10 @@ export default function DashboardClient({ briefs, readOnly = false }) {
             </div>
           </div>
         </div>
+      )}
+
+      {remindMsg && !selected && (
+        <div role="status" style={{ position: 'fixed', left: '50%', bottom: 24, transform: 'translateX(-50%)', zIndex: 60, background: '#1D1D1D', color: remindMsg.ok ? '#FFFFFF' : '#F4B9AE', borderRadius: 10, padding: '10px 18px', fontSize: 13, fontWeight: 600, boxShadow: '0 8px 24px rgba(29,29,29,.25)' }}>{remindMsg.text}</div>
       )}
 
       {selected && (
@@ -2198,39 +2439,70 @@ export default function DashboardClient({ briefs, readOnly = false }) {
                 </div>
                 <div className="tfa-ws-controls" style={{ display: 'flex', alignItems: 'center', gap: 10, flex: 'none' }}>
                   <StatusSelect disabled={readOnly} brief={selected} onChange={handleStatusChange} />
+                  {!readOnly && (() => {
+                    const st = reminderState(selected);
+                    if (!st.target) return null;
+                    const tip = !st.hasEmail ? 'Er is geen e-mailadres bekend.' : st.tooSoon ? 'Er is al een herinnering verstuurd (' + agoLabel(st.lastAt) + ').' : 'Vraagt de klant om ' + st.target.ask + '. Gaat naar ' + selected.contactEmail + '.';
+                    return (
+                      <button
+                        type="button"
+                        title={tip}
+                        disabled={!st.canSend || remindBusy}
+                        onClick={() => handleRemind(selected)}
+                        style={{ border: '1px solid #D2CFC8', background: '#FFFFFF', borderRadius: 8, padding: '6px 12px', fontSize: 12, fontWeight: 600, cursor: st.canSend ? 'pointer' : 'not-allowed', color: '#1D1D1D', opacity: st.canSend ? 1 : 0.55, whiteSpace: 'nowrap' }}
+                      >
+                        {remindBusy ? 'Bezig…' : st.tooSoon ? 'Herinnerd ' + agoLabel(st.lastAt) : st.lastAt ? 'Herinner opnieuw' : 'Herinner klant'}
+                      </button>
+                    );
+                  })()}
                   {!readOnly && (
-                    <button
-                      type="button"
-                      disabled={archiveBusy}
-                      onClick={() => setArchived([selected.id], !selected.archivedAt)}
-                      style={{ border: '1px solid #D2CFC8', background: '#FFFFFF', borderRadius: 8, padding: '6px 12px', fontSize: 12, fontWeight: 600, cursor: 'pointer', color: '#5C5850' }}
-                    >
-                      {selected.archivedAt ? 'Terugzetten' : 'Archiveren'}
-                    </button>
-                  )}
-                  {!readOnly && (
-                    <button
-                      type="button"
-                      disabled={archiveBusy}
-                      onClick={() => setTest([selected.id], !selected.isTest)}
-                      style={{ border: '1px solid #D2CFC8', background: '#FFFFFF', borderRadius: 8, padding: '6px 12px', fontSize: 12, fontWeight: 600, cursor: 'pointer', color: '#5C5850' }}
-                    >
-                      {selected.isTest ? 'Geen test' : 'Markeer als test'}
-                    </button>
-                  )}
-                  {!readOnly && (selected.archivedAt || selected.isTest) && (
-                    <button
-                      type="button"
-                      disabled={archiveBusy}
-                      onClick={() => setDeleteAsk([selected.id])}
-                      style={{ border: '1px solid #E3B9B0', background: '#FFFFFF', borderRadius: 8, padding: '6px 12px', fontSize: 12, fontWeight: 600, cursor: 'pointer', color: '#C2513F' }}
-                    >
-                      Verwijderen…
-                    </button>
+                    <div style={{ position: 'relative' }}>
+                      <button
+                        type="button"
+                        aria-haspopup="menu"
+                        aria-expanded={briefMenuOpen}
+                        aria-label="Meer acties"
+                        disabled={archiveBusy}
+                        onClick={() => setBriefMenuOpen((o) => !o)}
+                        style={{ border: '1px solid #D2CFC8', background: '#FFFFFF', borderRadius: 8, padding: '6px 12px', fontSize: 14, fontWeight: 700, cursor: 'pointer', color: '#5C5850', lineHeight: 1.2 }}
+                      >
+                        ⋯
+                      </button>
+                      {briefMenuOpen && (
+                        <>
+                          <div onClick={() => setBriefMenuOpen(false)} style={{ position: 'fixed', inset: 0, zIndex: 20 }} />
+                          <div role="menu" style={{ position: 'absolute', right: 0, top: 'calc(100% + 6px)', zIndex: 21, minWidth: 190, background: '#FFFFFF', border: '1px solid #E3E0D5', borderRadius: 8, boxShadow: '0 8px 24px rgba(29,29,29,.12)', padding: 6 }}>
+                            <button type="button" role="menuitem" onClick={() => { setBriefMenuOpen(false); setArchived([selected.id], !selected.archivedAt); }} style={briefMenuItem}>
+                              {selected.archivedAt ? 'Terugzetten' : 'Archiveren'}
+                            </button>
+                            <button type="button" role="menuitem" onClick={() => { setBriefMenuOpen(false); setTest([selected.id], !selected.isTest); }} style={briefMenuItem}>
+                              {selected.isTest ? 'Geen test' : 'Markeer als test'}
+                            </button>
+                            {(selected.archivedAt || selected.isTest) && (
+                              <button type="button" role="menuitem" onClick={() => { setBriefMenuOpen(false); setDeleteAsk([selected.id]); }} style={{ ...briefMenuItem, color: '#C2513F' }}>
+                                Verwijderen…
+                              </button>
+                            )}
+                          </div>
+                        </>
+                      )}
+                    </div>
                   )}
                 </div>
               </div>
 
+
+              {remindMsg ? (
+                <div role="status" style={{ marginTop: 10, fontSize: 12.5, fontWeight: 600, color: remindMsg.ok ? '#1F6B4A' : '#C2513F' }}>{remindMsg.text}</div>
+              ) : !readOnly && (() => {
+                const st = reminderState(selected);
+                if (!st.target || !st.lastAt) return null;
+                return (
+                  <div style={{ marginTop: 10, fontSize: 12.5, color: '#5C5850' }}>
+                    {st.count > 1 ? st.count + ' herinneringen verstuurd, de laatste ' : 'Klant herinnerd '}{agoLabel(st.lastAt)} ({formatShortDateTime(st.lastAt)}). Details staan in Historie.
+                  </div>
+                );
+              })()}
 
               {/* Underline tabs on one line (they used to be pills that
                   wrapped onto two rows in the narrow dialog). The small dot
@@ -2482,7 +2754,7 @@ export default function DashboardClient({ briefs, readOnly = false }) {
 
             {modalTab === 'overzicht' && (
             <div className="tfa-modal-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px 14px', marginTop: 16 }}>
-              {!readOnly && <div style={{ gridColumn: '1 / -1' }}><EmailStatusPanel briefId={selected.id} onlyProblems /></div>}
+              {!readOnly && <div style={{ gridColumn: '1 / -1' }}><EmailStatusPanel briefId={selected.id} onlyProblems onOpenHistory={() => { setModalTab('historie'); if (modalBodyRef.current) modalBodyRef.current.scrollTop = 0; }} /></div>}
               <div style={{ ...refCardStyle, gridColumn: '1 / -1' }}>
                 <ModalSectionTitle>Over het bedrijf</ModalSectionTitle>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 8 }}>
@@ -2509,7 +2781,7 @@ export default function DashboardClient({ briefs, readOnly = false }) {
                       /dashboard/agencies. Shown here rather than only as a
                       table column since this is where a producer looks for
                       "who does the finished audio actually go to". */}
-                  <Field label="Agency" empty={!selected.agencyName}>{agencyNameOf(selected)}</Field>
+                  <Field label="Agentschap" empty={!selected.agencyName}>{agencyNameOf(selected)}</Field>
                 </div>
               </div>
 
@@ -2932,6 +3204,11 @@ export default function DashboardClient({ briefs, readOnly = false }) {
         .tfa-modal-tab:focus-visible, .tfa-stat-tile:focus-visible { outline: 2px solid #1D1D1D; outline-offset: 2px; }
         /* Sortable table headers — another spot that was clickable with no
            visual hint at all. */
+        .tfa-info { position: relative; font-size: 14px; font-weight: 400; color: #6B675D; cursor: help; line-height: 1; }
+        .tfa-info::after { content: attr(data-tip); position: absolute; left: 0; top: calc(100% + 6px); width: max-content; max-width: 260px; background: #1D1D1D; color: #FFFFFF; font-size: 12px; line-height: 1.45; padding: 7px 10px; border-radius: 6px; opacity: 0; pointer-events: none; transition: opacity .12s ease; z-index: 30; }
+        .tfa-info:hover::after, .tfa-info:focus::after { opacity: 1; }
+        /* "Herinner" shows when the row is hovered or focused (always on touch screens). */
+        @media (hover: hover) { .tfa-row-remind { opacity: 0; transition: opacity .12s ease; } .tfa-dash-row:hover .tfa-row-remind, .tfa-dash-row:focus-within .tfa-row-remind, .tfa-row-remind:focus-visible { opacity: 1; } }
         .tfa-sortable-th { transition: color .12s ease, box-shadow .12s ease; cursor: pointer; }
         .tfa-sortable-th:hover { color: #1D1D1D; box-shadow: inset 0 -2px 0 rgba(230,200,88,.7); }
         @media (max-width: 640px) {

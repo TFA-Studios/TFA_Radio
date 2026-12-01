@@ -42,6 +42,7 @@ export default function Loading() {
         .tfa-skel { background: linear-gradient(90deg,#ECE9DE,#F6F4EC,#ECE9DE); background-size: 200% 100%; animation: tfa-skel 1.4s ease-in-out infinite; }
         @keyframes tfa-skel { to { background-position: -200% 0; } }
         @media (prefers-reduced-motion: reduce) { .tfa-skel { animation: none; } }
+        @media (min-width: 901px) and (max-width: 1100px) { .tfa-dash-sidebar { flex: 0 0 72px !important; } }
         @media (max-width: 900px) { .tfa-dash-shell { flex-direction: column; } .tfa-dash-sidebar { flex: none !important; width: 100%; min-height: auto !important; padding: 14px 16px !important; } .tfa-dash-sidebar > div:not(:first-child) { display: none; } .tfa-dash-main { padding: 20px 16px !important; } }
       ` }} />
     </div>

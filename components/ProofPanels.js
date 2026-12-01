@@ -66,12 +66,28 @@ export function ProofSnapshotsPanel({ briefId, hasSubmitted }) {
 
 // onlyProblems: the compact warning for the Overzicht tab (nothing at all when
 // every email is fine). Otherwise the full list, for the Historie tab.
-export function EmailStatusPanel({ briefId, onlyProblems }) {
+export function EmailStatusPanel({ briefId, onlyProblems, onOpenHistory }) {
   const { data } = useJson(`/api/dashboard/briefs/${briefId}/emails`, briefId);
   if (!data) return null;
   const problems = data.filter((e) => EMAIL_PROBLEM_STATUSES.includes(e.status));
   if (onlyProblems && problems.length === 0) return null;
-  const rows = onlyProblems ? problems : data;
+  if (onlyProblems) {
+    // One calm line instead of a big red panel: what failed, and where to look.
+    const first = problems[0];
+    const more = problems.length - 1;
+    return (
+      <div role="alert" style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', border: '1px solid #E3B8AF', background: '#FBF3F1', borderRadius: 10, padding: '8px 14px', fontSize: 12.5, color: '#8A2E1E' }}>
+        <span style={{ fontWeight: 700 }}>⚠ E-mail niet aangekomen</span>
+        <span style={{ color: '#5C5850', overflowWrap: 'anywhere' }}>
+          {first.kind} aan {first.to || 'onbekend'} · {EMAIL_STATUS_LABELS[first.status] || first.status}{more > 0 ? ` (+${more} andere)` : ''}
+        </span>
+        {onOpenHistory && (
+          <button type="button" onClick={onOpenHistory} style={{ marginLeft: 'auto', border: 0, background: 'none', padding: 0, font: 'inherit', fontWeight: 600, color: '#1D1D1D', textDecoration: 'underline', textUnderlineOffset: 3, cursor: 'pointer' }}>Bekijk details</button>
+        )}
+      </div>
+    );
+  }
+  const rows = data;
   return (
     <section style={{ ...card, ...(onlyProblems ? { border: '1px solid #E3B8AF', background: '#FBF3F1' } : {}) }}>
       <h3 style={{ ...title, color: onlyProblems ? '#8A2E1E' : '#1D1D1D' }}>{onlyProblems ? 'Let op: een e-mail aan deze klant is niet aangekomen' : 'E-mails aan deze klant'}</h3>

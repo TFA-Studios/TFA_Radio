@@ -17,6 +17,24 @@ const NAV_ITEMS = [
   { key: 'help', href: '/dashboard/help', label: 'Help & uitleg' },
 ];
 
+// Outline icons (same 24px, 1.75 stroke style as the rest of the app).
+const ICONS = {
+  dashboard: <><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /></>,
+  library: <><path d="M9 18V5l12-2v13" /><circle cx="6" cy="18" r="3" /><circle cx="18" cy="16" r="3" /></>,
+  agencies: <><rect x="4" y="3" width="16" height="18" rx="2" /><path d="M9 7h.01M15 7h.01M9 11h.01M15 11h.01M9 15h.01M15 15h.01M10 21v-3h4v3" /></>,
+  prompt: <><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0" /><circle cx="16" cy="6" r="2" /><circle cx="10" cy="12" r="2" /><circle cx="18" cy="18" r="2" /></>,
+  reports: <><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" /></>,
+  help: <><circle cx="12" cy="12" r="9" /><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 .9-1 1.7M12 17h.01" /></>,
+};
+
+function NavIcon({ name }) {
+  return (
+    <svg className="tfa-nav-ic" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+      {ICONS[name]}
+    </svg>
+  );
+}
+
 const clerkConfigured = !!process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY && !!process.env.CLERK_SECRET_KEY;
 
 async function HeaderUser() {
@@ -40,7 +58,7 @@ export default function DashboardSidebar({ active, unseenCount = 0, role = 'staf
     >
       <PartnerLogoSync logo={partnerLogo} />
       <Link href="/" style={{ textDecoration: 'none' }}>
-        <SpotFlowLogo size={24} variant="dark" className="tfa-dash-sidebar-brand" />
+        <SpotFlowLogo size={24} variant="dark" className="tfa-dash-sidebar-brand" textClassName="tfa-dash-brand-text" />
       </Link>
       <nav aria-label="Dashboard" className="tfa-dash-nav" style={{ marginTop: 32, display: 'flex', flexDirection: 'column', gap: 4 }}>
         {navItems.map((item) => {
@@ -51,18 +69,21 @@ export default function DashboardSidebar({ active, unseenCount = 0, role = 'staf
               key={item.key}
               href={item.href}
               className={isActive ? 'tfa-dash-navlink tfa-dash-navlink--active' : 'tfa-dash-navlink'}
+              title={item.label}
+              aria-label={showBadge ? `${item.label}, ${unseenCount} nieuw` : item.label}
               style={{
                 padding: '9px 12px', borderRadius: 8,
                 background: isActive ? 'rgba(230,200,88,.16)' : 'transparent',
                 boxShadow: isActive ? 'inset 3px 0 0 #E6C858, 0 0 12px rgba(230,200,88,.18)' : 'none',
                 color: isActive ? '#FFFFFF' : '#C9C6BC',
                 fontWeight: isActive ? 600 : 400, fontSize: 14, textDecoration: 'none',
-                display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8,
+                display: 'flex', alignItems: 'center', gap: 11, position: 'relative',
               }}
             >
-              <span>{item.label}</span>
+              <NavIcon name={item.key} />
+              <span className="tfa-nav-label">{item.label}</span>
               {showBadge && (
-                <span style={{ fontSize: 11, fontWeight: 700, color: '#1D1D1D', background: '#E6C858', borderRadius: 999, padding: '1px 7px', lineHeight: 1.5 }}>
+                <span className="tfa-nav-badge" aria-hidden="true" style={{ marginLeft: 'auto', fontSize: 11, fontWeight: 700, color: '#1D1D1D', background: '#E6C858', borderRadius: 999, padding: '1px 7px', lineHeight: 1.5 }}>
                   {unseenCount}
                 </span>
               )}
@@ -89,6 +110,22 @@ export const DASHBOARD_SHELL_STYLES = `
      nav bar forced to a full 100vh tall, pushing every page's real content
      below the fold. */
   .tfa-dash-sidebar { min-height: 100vh; }
+  .tfa-nav-ic { flex: none; }
+  /* Tablet (901-1100px): a narrow icon-only rail instead of the full 240px
+     column. Labels stay in the DOM for screen readers (visually hidden) and
+     show as a tooltip via the link's title. */
+  @media (min-width: 901px) and (max-width: 1100px) {
+    .tfa-dash-sidebar { flex: 0 0 72px !important; padding: 26px 10px !important; align-items: center; }
+    .tfa-dash-brand-text { display: none; }
+    .tfa-dash-nav { align-items: stretch; }
+    .tfa-dash-navlink { justify-content: center; padding: 11px 0 !important; }
+    .tfa-dash-footer span { display: none; }
+    .tfa-dash-footer { justify-content: center; }
+  }
+  @media (max-width: 1100px) {
+    .tfa-nav-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+    .tfa-nav-badge { position: absolute; top: 2px; right: 2px; margin-left: 0 !important; padding: 0 5px !important; font-size: 10px !important; }
+  }
   @media (max-width: 900px) {
     .tfa-dash-shell { flex-direction: column; }
     /* !important on both flex and min-height here, not just padding: the
@@ -107,7 +144,8 @@ export const DASHBOARD_SHELL_STYLES = `
     /* One scrollable row instead of a three-line wrapped block. */
     .tfa-dash-nav { flex-direction: row !important; flex-wrap: nowrap; overflow-x: auto; margin-top: 0 !important; gap: 6px !important; scrollbar-width: none; }
     .tfa-dash-nav::-webkit-scrollbar { display: none; }
-    .tfa-dash-navlink { padding: 8px 12px !important; white-space: nowrap; flex: none; }
+    .tfa-dash-navlink { padding: 10px 14px !important; white-space: nowrap; flex: 1 0 auto; justify-content: center; }
+    .tfa-dash-nav { justify-content: space-between; }
     /* Same inline-vs-stylesheet issue as above: the footer div sets
        display:'flex' inline, which silently beat this rule without
        !important — the "Uitloggen / Login niet geconfigureerd" row was

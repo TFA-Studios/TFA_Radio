@@ -373,3 +373,63 @@ test('v4 tags: only tags may be added to the script', async () => {
   assert.match(p, /rustiger/);
   assert.match(p, /ENGELS/);
 });
+
+// ---- Herinner klant (lib/reminders.js) ------------------------------------
+import { reminderTargetOf, reminderState, lastReminderAt, REMINDER_COOLDOWN_MS } from '../lib/reminders.js';
+{
+  const test2 = (await import('node:test')).test;
+  const assert2 = (await import('node:assert/strict')).default;
+  const iso = (msAgo) => new Date(Date.now() - msAgo).toISOString();
+  const DAY = 86400000;
+  test2('reminder: nobody to remind while TFA writes scripts', () => {
+    assert2.equal(reminderTargetOf({ submittedAt: iso(DAY), contactEmail: 'a@b.nl' }), null);
+  });
+  test2('reminder: released scripts wait on the client', () => {
+    const t = reminderTargetOf({ submittedAt: iso(9 * DAY), scriptsReleasedAt: iso(4 * DAY), contactEmail: 'a@b.nl' });
+    assert2.equal(t.kind, 'script');
+    assert2.equal(reminderState({ submittedAt: iso(9 * DAY), scriptsReleasedAt: iso(4 * DAY), contactEmail: 'a@b.nl' }).waitingDays, 4);
+  });
+  test2('reminder: review round without feedback or approval waits on the client', () => {
+    const b = { submittedAt: iso(9 * DAY), finalizedAt: iso(5 * DAY), contactEmail: 'a@b.nl', reviewRounds: JSON.stringify([{ createdAt: iso(2 * DAY), feedback: [], approvedAt: null }]) };
+    assert2.equal(reminderTargetOf(b).kind, 'review');
+    const fb = { ...b, reviewRounds: JSON.stringify([{ createdAt: iso(2 * DAY), feedback: [{ text: 'x' }], approvedAt: null }]) };
+    assert2.equal(reminderTargetOf(fb), null);
+    const ap = { ...b, reviewRounds: JSON.stringify([{ createdAt: iso(2 * DAY), feedback: [], approvedAt: iso(DAY) }]) };
+    assert2.equal(reminderTargetOf(ap), null);
+  });
+  test2('reminder: counter proposal, delivered, archived and test briefs', () => {
+    assert2.equal(reminderTargetOf({ submittedAt: iso(DAY), finalizedAt: iso(DAY), scriptAuditStatus: 'counter', scriptAuditedAt: iso(DAY), contactEmail: 'a@b.nl' }).kind, 'counter');
+    assert2.equal(reminderTargetOf({ submittedAt: iso(DAY), finalizedAt: iso(DAY), deliveredAt: iso(1), reviewRounds: JSON.stringify([{ createdAt: iso(DAY), feedback: [] }]) }), null);
+    assert2.equal(reminderTargetOf({ submittedAt: iso(DAY), scriptsReleasedAt: iso(DAY), archivedAt: iso(1) }), null);
+    assert2.equal(reminderTargetOf({ submittedAt: iso(DAY), scriptsReleasedAt: iso(DAY), isTest: true }), null);
+  });
+  test2('reminder: unsent draft only with an e-mail address', () => {
+    assert2.equal(reminderTargetOf({ contactEmail: '' }), null);
+    assert2.equal(reminderTargetOf({ contactEmail: 'a@b.nl', updatedAt: iso(DAY) }).kind, 'brief');
+  });
+  test2('reminder: 24 hour cooldown from the last reminder in the history', () => {
+    const base = { submittedAt: iso(9 * DAY), scriptsReleasedAt: iso(4 * DAY), contactEmail: 'a@b.nl' };
+    const recent = { ...base, eventLog: JSON.stringify([{ type: 'reminder', at: iso(3600000) }]) };
+    assert2.equal(reminderState(recent).canSend, false);
+    assert2.equal(reminderState(recent).tooSoon, true);
+    const old = { ...base, eventLog: JSON.stringify([{ type: 'reminder', at: iso(REMINDER_COOLDOWN_MS + 60000) }]) };
+    assert2.equal(reminderState(old).canSend, true);
+    assert2.ok(lastReminderAt(old));
+    assert2.equal(reminderState({ ...base, contactEmail: '' }).canSend, false);
+  });
+}
+
+{
+  const test3 = (await import('node:test')).test;
+  const assert3 = (await import('node:assert/strict')).default;
+  const iso3 = (msAgo) => new Date(Date.now() - msAgo).toISOString();
+  const D = 86400000;
+  test3('reminder: only reminders from the current wait count, and they are counted', () => {
+    const b = { submittedAt: iso3(20 * D), finalizedAt: iso3(10 * D), contactEmail: 'a@b.nl',
+      reviewRounds: JSON.stringify([{ createdAt: iso3(5 * D), feedback: [], approvedAt: null }]),
+      eventLog: JSON.stringify([{ type: 'reminder', at: iso3(12 * D) }, { type: 'reminder', at: iso3(3 * D) }, { type: 'reminder', at: iso3(2 * D) }]) };
+    const s = reminderState(b);
+    assert3.equal(s.count, 2);
+    assert3.equal(s.canSend, true);
+  });
+}
