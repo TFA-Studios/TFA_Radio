@@ -77,14 +77,6 @@ const STAT_TILE_DEFS = [
   { key: 'in_progress', label: 'In behandeling', color: STATUS_META.in_progress.color, filterFn: (b) => b.status === 'in_progress' },
   { key: 'done', label: 'Klaar', color: STATUS_META.done.color, filterFn: (b) => b.status === 'done' },
   {
-    // Distinct from "Klaar" above: status flips to 'done' the moment the
-    // client approves a round (see (mem|pg)ApproveReview in lib/db.js), but
-    // the actual WAV hand-off — the "Uitlevering" tab, saveDelivery() — is a
-    // separate producer action that can lag behind approval. This tile is
-    // "how many are actually out the door", not just client-approved.
-    key: 'delivered', label: 'Geleverd', color: '#6B4FA0', filterFn: (b) => !!b.deliveredAt,
-  },
-  {
     // The gap between the two tiles above, made explicit rather than making
     // a producer do the subtraction themselves: approved by the client, but
     // nothing's gone out to the agency yet.
@@ -94,10 +86,9 @@ const STAT_TILE_DEFS = [
   { key: 'unseen', label: 'Nieuw, nog niet bekeken', color: '#6E5410', filterFn: (b) => isUnseenBrief(b) },
 ];
 const STAT_TILE_STORAGE_KEY = 'tfa-dashboard-stat-tiles-v1';
-// Matches the 4 tiles this dashboard already showed, plus "Geleverd" — the
-// one genuinely new stage worth surfacing by default now that final
-// delivery is tracked at all. Everything else in STAT_TILE_DEFS is opt-in.
-const DEFAULT_STAT_TILE_KEYS = ['todo', 'pending_customer', 'in_progress', 'done', 'delivered'];
+// Everything else in STAT_TILE_DEFS is opt-in.
+// Delivered briefs left the main table: they live in the "Afgerond" table below it.
+const DEFAULT_STAT_TILE_KEYS = ['todo', 'pending_customer', 'in_progress', 'done'];
 
 // The studio engineers a brief can be assigned to — a fixed dropdown instead
 // of free text, since in practice it's always one of these two. Kept as a
@@ -1837,9 +1828,12 @@ export default function DashboardClient({ briefs, readOnly = false }) {
   const activeColumns = COLUMN_DEFS.filter((c) => c.core || visibleColumns.includes(c.key));
 
   // Test briefs live in their own view and never count in the dashboard, the archive or the tiles.
-  const archivedCount = useMemo(() => rows.filter((b) => !!b.archivedAt && !b.isTest).length, [rows]);
+  // Delivered briefs (staff only) are listed in the Afgerond table, not here.
+  // Test briefs and agency logins keep seeing them in the main list.
+  const inMainTable = (b) => readOnly || b.isTest || !b.deliveredAt;
+  const archivedCount = useMemo(() => rows.filter((b) => !!b.archivedAt && !b.isTest && inMainTable(b)).length, [rows, readOnly]);
   const testCount = useMemo(() => rows.filter((b) => !!b.isTest).length, [rows]);
-  const scopeRows = useMemo(() => rows.filter((b) => (showTests ? !!b.isTest : !b.isTest && (showArchived ? !!b.archivedAt : !b.archivedAt))), [rows, showArchived, showTests]);
+  const scopeRows = useMemo(() => rows.filter((b) => inMainTable(b) && (showTests ? !!b.isTest : !b.isTest && (showArchived ? !!b.archivedAt : !b.archivedAt))), [rows, showArchived, showTests, readOnly]);
 
   const filtered = useMemo(() => {
     const ms = rangeToMs(range);
@@ -2070,7 +2064,7 @@ export default function DashboardClient({ briefs, readOnly = false }) {
       )}
 
       <div
-        style={{ display: 'grid', gridTemplateColumns: `repeat(${Math.min(visibleStatTiles.length + 1, 6)}, 1fr)`, gap: 14, marginBottom: 26 }}
+        style={{ display: 'grid', gridTemplateColumns: `repeat(${Math.min(STAT_TILE_DEFS.filter((d) => visibleStatTiles.includes(d.key)).length + 1, 6)}, 1fr)`, gap: 14, marginBottom: 26 }}
         className="tfa-stats-grid"
       >
         <div style={{ ...cardStyle, padding: '13px 16px' }}>
@@ -2425,7 +2419,7 @@ export default function DashboardClient({ briefs, readOnly = false }) {
                 <button type="button" onClick={closeBrief} className="tfa-ws-btn" style={{ border: '1px solid #D2CFC8', background: '#FFFFFF', borderRadius: 8, padding: '7px 14px', fontSize: 13, fontWeight: 600, cursor: 'pointer', color: '#1D1D1D', whiteSpace: 'nowrap' }}>
                   ← <span className="tfa-hide-sm">Terug naar </span>dashboard
                 </button>
-                {briefNav.total > 1 && (
+                {briefNav.index >= 0 && briefNav.total > 1 && (
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, color: '#5C5850' }}>
                     <button type="button" aria-label="Vorige klant" disabled={!briefNav.prev} onClick={() => briefNav.prev && handleOpenBrief(briefNav.prev)} title={briefNav.prev ? briefNav.prev.companyName || 'Vorige' : ''} style={navBtnStyle(!briefNav.prev)}>‹<span className="tfa-hide-sm"> Vorige</span></button>
                     <span style={{ whiteSpace: 'nowrap' }}>{briefNav.index + 1} van {briefNav.total}</span>

@@ -26,6 +26,6 @@ export async function POST(request, { params }) {
   const result = await sendClientReminderEmail(brief, state.target, appUrl);
   if (!result.ok) return NextResponse.json({ error: 'send_failed', message: result.reason || 'Versturen is niet gelukt.' }, { status: 502 });
 
-  await logBriefEvent(params.id, { actor: 'tfa', type: 'reminder', text: 'TFA herinnerde de klant: ' + state.target.ask, detail: 'Aan ' + result.to });
+  await logBriefEvent(params.id, { actor: 'tfa', type: 'reminder', text: 'TFA herinnerde de klant om ' + state.target.ask, detail: 'Aan ' + result.to });
   return NextResponse.json(await getBrief(params.id));
 }

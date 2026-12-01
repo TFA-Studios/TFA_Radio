@@ -433,3 +433,19 @@ import { reminderTargetOf, reminderState, lastReminderAt, REMINDER_COOLDOWN_MS }
     assert3.equal(s.canSend, true);
   });
 }
+
+{
+  const test4 = (await import('node:test')).test;
+  const assert4 = (await import('node:assert/strict')).default;
+  const { reminderVariant: rv, reminderTargetOf: rt } = await import('../lib/reminders.js');
+  const h = (n, extra) => JSON.stringify(Array.from({ length: n }, (_, i) => ({ id: 'v' + i, main: 'Tekst ' + i, ...(extra && extra[i] ? extra[i] : {}) })));
+  test4('reminder wording: one script sent versus several', () => {
+    assert4.equal(rv({ scriptHistory: h(3) }, 'script'), 'script');
+    assert4.equal(rv({ scriptHistory: h(1) }, 'script'), 'script_single');
+    // three drafts but only one switched on for the client
+    assert4.equal(rv({ scriptHistory: h(3, [{}, { send: false }, { send: false }]) }, 'script'), 'script_single');
+    assert4.equal(rv({ scriptHistory: h(1) }, 'review'), 'review');
+    const t = rt({ submittedAt: '2026-11-01T00:00:00Z', scriptsReleasedAt: '2026-11-02T00:00:00Z', contactEmail: 'a@b.nl', scriptHistory: h(1) });
+    assert4.equal(t.ask, 'het script te bekijken');
+  });
+}
