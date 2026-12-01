@@ -28,3 +28,29 @@ export function productionIndicator(brief) {
     default: return { tone: 'neutral', icon: 'dash', label: 'Niet gestart', title: 'De productie is nog niet gestart', rank: 0 };
   }
 }
+
+// The one "what happens next" line the dashboard table shows instead of the
+// separate Script and Production columns. `who` is 'us' when TFA has to act,
+// 'client' when we wait for the client, 'done' when nothing is left. Wording
+// for waiting states always starts with "Wacht op klant:". rank sorts the
+// briefs that need TFA first.
+export function nextStepOf(brief) {
+  const done = { who: 'done', label: 'Geleverd', rank: 0 };
+  if (brief && brief.deliveredAt) return done;
+  if (!brief || !brief.submittedAt) return { who: 'client', label: 'Wacht op klant: brief', rank: 1 };
+  const check = scriptCheckState(brief);
+  if (check === 'pending') return { who: 'us', label: 'Script controleren', rank: 7 };
+  if (check === 'nofit') return { who: 'us', label: 'Nieuw script maken', rank: 6 };
+  if (check === 'counter') return { who: 'client', label: 'Wacht op klant: tegenvoorstel', rank: 2 };
+  if (!brief.finalizedAt) {
+    return brief.scriptsReleasedAt
+      ? { who: 'client', label: 'Wacht op klant: scriptkeuze', rank: 2 }
+      : { who: 'us', label: 'Scripts nakijken', rank: 5 };
+  }
+  switch (brief.productionStatus) {
+    case 'approved': return { who: 'us', label: 'Leveren', rank: 8 };
+    case 'in_revision': return { who: 'us', label: 'Feedback verwerken', rank: 7 };
+    case 'awaiting_review': return { who: 'client', label: 'Wacht op klant: review', rank: 3 };
+    default: return { who: 'us', label: 'Productie starten', rank: 4 };
+  }
+}

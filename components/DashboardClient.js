@@ -12,7 +12,7 @@ import BriefingPanel, { ToneCard } from './BriefingPanel';
 import { EmailStatusPanel } from './ProofPanels';
 import { reminderState, agoLabel, REMINDER_SHOW_AFTER_DAYS } from '../lib/reminders';
 import Indicator from './Indicator';
-import { scriptIndicator, productionIndicator } from './statusIndicators';
+import { scriptIndicator, productionIndicator, nextStepOf } from './statusIndicators';
 import { profileOfBrief, answersOfBrief } from '../lib/formProfile';
 import { diffWords, hasDiff, DiffPreview } from './textDiff';
 import { SCRIPT_SOURCE_META } from '../lib/reports';
@@ -172,19 +172,21 @@ function StatusSelect({ brief, onChange, compact, disabled }) {
       disabled={!!disabled}
       onClick={(e) => e.stopPropagation()}
       onChange={(e) => onChange(brief.id, e.target.value)}
+      className={compact ? 'tfa-status-quiet' : undefined}
       style={{
-        fontSize: compact ? 11 : 12.5,
-        fontWeight: 600,
-        padding: compact ? '3px 8px' : '6px 10px',
+        fontSize: compact ? 13 : 12.5,
+        fontWeight: compact ? 400 : 600,
+        padding: compact ? '3px 22px 3px 6px' : '6px 10px',
         borderRadius: 6,
         color: '#1D1D1D',
-        background: '#FFFFFF',
-        border: '1px solid #DAD6C8',
+        background: compact ? 'transparent' : '#FFFFFF',
+        border: compact ? '1px solid transparent' : '1px solid #DAD6C8',
         cursor: disabled ? 'default' : 'pointer',
         appearance: 'none',
         WebkitAppearance: 'none',
         width: 'auto',
-        paddingRight: compact ? 8 : 26,
+        marginLeft: compact ? -7 : 0,
+        paddingRight: compact ? 22 : 26,
         backgroundImage: compact ? 'none' : "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' fill='none' stroke='%231D1D1D' stroke-width='1.6'%3E%3Cpath d='M1 1l4 4 4-4'/%3E%3C/svg%3E\")",
         backgroundRepeat: 'no-repeat',
         backgroundPosition: 'right 10px center',
@@ -1079,10 +1081,45 @@ const SORT_GETTERS = {
   daysOpen: (b) => (b.createdAt ? Math.floor((Date.now() - new Date(b.createdAt).getTime()) / 86400000) : -1),
   isUnseen: (b) => (isUnseenBrief(b) ? 1 : 0),
   scriptApproved: (b) => (b.scriptApproved ? 1 : 0),
+  nextStep: (b) => nextStepOf(b).rank,
   scriptStage: (b) => scriptIndicator(b).rank,
   productionStage: (b) => productionIndicator(b).rank,
   overIncludedCap: (b) => (reviewOverIncludedCap(b) ? 1 : 0),
 };
+
+// Table helpers: quiet relative dates. The exact date stays in the tooltip.
+function relativeTime(iso) {
+  const t = iso ? new Date(iso).getTime() : NaN;
+  if (isNaN(t)) return '—';
+  const min = Math.floor((Date.now() - t) / 60000);
+  if (min < 1) return 'zojuist';
+  if (min < 60) return min + ' min geleden';
+  const h = Math.floor(min / 60);
+  if (h < 24) return h + ' u geleden';
+  const d = Math.floor(h / 24);
+  if (d === 1) return 'gisteren';
+  if (d < 14) return d + ' dagen geleden';
+  return formatShortDateTime(iso).replace(/,.*$/, '');
+}
+
+// "18 dec" with "over 17 d" / "3 d te laat" next to it. Month-only or unknown
+// dates show no counter, and a missing date is a quiet dash.
+function airDateCell(b, due) {
+  if (!b.airDate && !b.dateUnknown) return <span title="Nog niet opgegeven" aria-label="Nog niet opgegeven" role="img">—</span>;
+  if (b.dateUnknown) return due.label;
+  const d = new Date(b.airDate + 'T00:00:00');
+  if (isNaN(d.getTime())) return due.label;
+  const sameYear = d.getFullYear() === new Date().getFullYear();
+  const label = d.toLocaleDateString('nl-NL', { day: 'numeric', month: 'short', ...(sameYear ? {} : { year: 'numeric' }) }).replace(/\./g, '');
+  const days = Math.round((d.getTime() - new Date().setHours(0, 0, 0, 0)) / 86400000);
+  let hint = '';
+  if (b.status !== 'done') {
+    if (due.overdue) hint = Math.abs(days) + ' d te laat';
+    else if (days === 0) hint = 'vandaag';
+    else if (days > 0 && days <= 30) hint = 'over ' + days + ' d';
+  }
+  return <>{label}{hint && <span style={{ marginLeft: 8, fontSize: 12, color: due.overdue ? '#C2513F' : '#767167' }}>{hint}</span>}</>;
+}
 
 export default function DashboardClient({ briefs, readOnly = false }) {
   const [rows, setRows] = useState(briefs);
@@ -1696,53 +1733,61 @@ export default function DashboardClient({ briefs, readOnly = false }) {
     {
       key: 'companyName', core: true, label: 'Bedrijf',
       cell: (b, ctx) => (
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', minWidth: 0 }}>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minWidth: 0, maxWidth: '100%' }}>
           {ctx.unseen && (
-            <span role="img" aria-label="Nieuw, nog niet bekeken" title="Nieuw: nog niet bekeken" style={{ width: 8, height: 8, borderRadius: '50%', background: '#E6C858', flex: 'none', boxShadow: '0 0 0 3px rgba(230,200,88,.35)' }} />
+            <span role="img" aria-label="Nieuw, nog niet bekeken" title="Nieuw: nog niet bekeken" style={{ width: 7, height: 7, borderRadius: '50%', background: '#D4AE2E', flex: 'none' }} />
           )}
-          <span>{b.companyName || 'Nog geen bedrijfsnaam'}</span>
-          {ctx.reminder && ctx.reminder.target && (ctx.reminder.waitingDays >= REMINDER_SHOW_AFTER_DAYS || ctx.reminder.lastAt) && (
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontWeight: 400, fontSize: 12, color: '#6B675D', width: '100%' }}>
-              {ctx.reminder.waitingDays >= REMINDER_SHOW_AFTER_DAYS && <span>Wacht {ctx.reminder.waitingDays} d op klant</span>}
-              {ctx.reminder.lastAt && (
-                <span style={{ color: '#1D1D1D', fontWeight: 600 }}>
-                  {ctx.reminder.count > 1 ? ctx.reminder.count + '× herinnerd, laatst ' : 'Herinnerd '}{agoLabel(ctx.reminder.lastAt)}
-                </span>
-              )}
-              {ctx.reminder.canSend && ctx.reminder.waitingDays >= REMINDER_SHOW_AFTER_DAYS && (
-                <button
-                  type="button"
-                  className="tfa-row-remind"
-                  onClick={(e) => { e.stopPropagation(); handleRemind(b); }}
-                  onKeyDown={(e) => e.stopPropagation()}
-                  disabled={remindBusy}
-                  style={{ border: '1px solid #C9C5B9', background: '#FFFFFF', borderRadius: 6, padding: '2px 8px', fontSize: 11.5, fontWeight: 600, cursor: 'pointer', color: '#1D1D1D' }}
-                >
-                  {ctx.reminder.lastAt ? 'Herinner opnieuw' : 'Herinner'}
-                </button>
-              )}
-            </span>
-          )}
+          <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={b.companyName || undefined}>{b.companyName || 'Nog geen bedrijfsnaam'}</span>
+          </span>
         </div>
       ),
-      cellStyle: (b, ctx) => ({ fontWeight: ctx.unseen ? 700 : 600, color: b.companyName ? '#1D1D1D' : '#6B675D' }),
+      cellStyle: (b, ctx) => ({ fontWeight: ctx.unseen ? 600 : 500, color: b.companyName ? '#1D1D1D' : '#6B675D', maxWidth: 280 }),
     },
     {
-      key: 'scriptStage', core: true, label: 'Script',
+      key: 'nextStep', core: true, label: 'Volgende stap',
+      cell: (b, ctx) => {
+        const n = nextStepOf(b);
+        const r = ctx.reminder;
+        const showR = r && r.target && (r.waitingDays >= REMINDER_SHOW_AFTER_DAYS || r.lastAt);
+        return (
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, whiteSpace: 'nowrap' }}>
+            <span title={n.label}>{n.label}</span>
+            {showR && r.waitingDays >= REMINDER_SHOW_AFTER_DAYS && <span style={{ color: '#767167', fontSize: 12 }}>{r.waitingDays} d</span>}
+            {showR && r.lastAt && <span style={{ color: '#767167', fontSize: 12 }}>· {r.count > 1 ? r.count + '× herinnerd, laatst ' : 'herinnerd '}{agoLabel(r.lastAt)}</span>}
+            {showR && r.canSend && r.waitingDays >= REMINDER_SHOW_AFTER_DAYS && (
+              <button
+                type="button"
+                className="tfa-row-remind"
+                onClick={(e) => { e.stopPropagation(); handleRemind(b); }}
+                onKeyDown={(e) => e.stopPropagation()}
+                disabled={remindBusy}
+                style={{ border: '1px solid #C9C5B9', background: '#FFFFFF', borderRadius: 6, padding: '1px 8px', fontSize: 11.5, fontWeight: 500, cursor: 'pointer', color: '#1D1D1D' }}
+              >
+                {r.lastAt ? 'Herinner opnieuw' : 'Herinner'}
+              </button>
+            )}
+          </span>
+        );
+      },
+      cellStyle: (b) => { const n = nextStepOf(b); return { color: n.who === 'us' ? '#1D1D1D' : '#5C5850', fontWeight: n.who === 'us' ? 500 : 400, whiteSpace: 'nowrap' }; },
+    },
+    {
+      key: 'scriptStage', label: 'Script',
       cell: (b) => { const i = scriptIndicator(b); return <Indicator tone={i.tone} icon={i.icon} label={i.label} title={i.title} />; },
     },
     {
-      key: 'productionStage', core: true, label: 'Productie',
+      key: 'productionStage', label: 'Productie',
       cell: (b) => { const i = productionIndicator(b); return <Indicator tone={i.tone} icon={i.icon} label={i.label} title={i.title} />; },
     },
-    { key: 'hoofdspotLength', label: 'Spot', cell: (b) => <>{b.hoofdspotLength || '20'}″{variationsSummaryLabel(b)}</> },
-    { key: 'assignedTo', label: 'Toegewezen', cell: (b) => b.assignedTo || 'Niet toegewezen', cellStyle: (b) => ({ color: b.assignedTo ? '#1D1D1D' : '#6B675D' }) },
+    { key: 'hoofdspotLength', label: 'Spot', cell: (b) => <span title={(b.hoofdspotLength || '20') + '″' + variationsSummaryLabel(b)}>{b.hoofdspotLength || '20'}″{variationsCountOf(b) ? ' +' + variationsCountOf(b) : ''}</span>, cellStyle: () => ({ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }) },
+    { key: 'assignedTo', label: 'Toegewezen', cell: (b) => b.assignedTo || <span title="Niet toegewezen" aria-label="Niet toegewezen" role="img">—</span>, cellStyle: (b) => ({ color: b.assignedTo ? '#1D1D1D' : '#767167', whiteSpace: 'nowrap' }) },
     {
       key: 'airDate', label: 'Op de radio',
-      cell: (b, ctx) => <>{ctx.due.overdue ? '⚠ ' : ''}{ctx.due.label}</>,
-      cellStyle: (b, ctx) => ({ color: ctx.due.color, fontWeight: ctx.due.overdue ? 700 : 400 }),
+      cell: (b, ctx) => airDateCell(b, ctx.due),
+      cellStyle: (b, ctx) => ({ color: ctx.due.overdue ? '#C2513F' : (b.airDate || b.dateUnknown ? '#1D1D1D' : '#767167'), fontWeight: ctx.due.overdue ? 500 : 400, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }),
     },
-    { key: 'updatedAt', label: 'Laatst gewijzigd', cell: (b) => formatShortDateTime(b.updatedAt), cellStyle: () => ({ color: '#5C5850', whiteSpace: 'nowrap' }) },
+    { key: 'updatedAt', label: 'Laatst gewijzigd', cell: (b) => <span title={formatShortDateTime(b.updatedAt)}>{relativeTime(b.updatedAt)}</span>, cellStyle: () => ({ color: '#5C5850', whiteSpace: 'nowrap' }) },
     {
       key: 'status', core: true, label: 'Status', sortable: false,
       cell: (b) => <StatusSelect disabled={readOnly} brief={b} onChange={handleStatusChange} compact />,
@@ -2192,13 +2237,13 @@ export default function DashboardClient({ briefs, readOnly = false }) {
         </div>
       )}
 
-      <div style={{ background: '#FFFFFF', borderRadius: 8, border: '1px solid #D2CFC8', boxShadow: '0 1px 8px rgba(29,29,29,.07)', overflow: 'hidden' }}>
-        <div style={{ overflowX: 'auto' }}>
-          <table className="tfa-dash-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13, minWidth: 820 }}>
+      <div className="tfa-dash-card" style={{ background: '#FFFFFF', borderRadius: 12, border: '1px solid #E8E5DA', overflow: 'clip' }}>
+        <div className="tfa-dash-scroll" style={{ overflowX: 'auto' }}>
+          <table className={'tfa-dash-table' + (checkedIds.size > 0 ? ' tfa-has-sel' : '')} style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13, minWidth: 820 }}>
             <thead>
-              <tr style={{ borderBottom: '1px solid #E3E0D5', textAlign: 'left' }}>
+              <tr style={{ textAlign: 'left' }}>
                 {!readOnly && (
-                  <th className="tfa-sel-col" style={{ padding: '11px 0 11px 16px', width: 34, background: '#FAF9F6' }}>
+                  <th className="tfa-sel-col" style={{ padding: '10px 0 10px 16px', width: 34 }}>
                     <input
                       type="checkbox"
                       aria-label="Selecteer alle briefs op deze pagina"
@@ -2212,9 +2257,10 @@ export default function DashboardClient({ briefs, readOnly = false }) {
                     key={c.key}
                     className={[c.sortable === false ? '' : 'tfa-sortable-th', ci === 0 ? 'tfa-first-col' : ''].filter(Boolean).join(' ') || undefined}
                     onClick={() => (c.sortable === false ? null : toggleSort(c.key))}
-                    style={{ padding: '11px 16px', cursor: c.sortable === false ? 'default' : 'pointer', color: '#5C5850', fontWeight: 500, fontSize: 12.5, whiteSpace: 'nowrap', background: '#FAF9F6' }}
+                    style={{ padding: '10px 16px', cursor: c.sortable === false ? 'default' : 'pointer', color: '#6B675D', fontWeight: 500, fontSize: 12, whiteSpace: 'nowrap' }}
+                    aria-sort={sortField === c.key ? (sortDir === 'asc' ? 'ascending' : 'descending') : undefined}
                   >
-                    {c.label} {sortField === c.key ? (sortDir === 'asc' ? '↑' : '↓') : ''}
+                    {c.label}{sortField === c.key ? (sortDir === 'asc' ? ' ↑' : ' ↓') : ''}
                   </th>
                 ))}
               </tr>
@@ -2223,14 +2269,14 @@ export default function DashboardClient({ briefs, readOnly = false }) {
               {pageItems.map((b) => {
                 const ctx = { due: deliveryDeadlineMeta(b, b.status), unseen: isUnseenBrief(b), reminder: readOnly ? null : reminderState(b) };
                 return (
-                  <tr key={b.id} onClick={() => handleOpenBrief(b)} onKeyDown={(e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) { e.preventDefault(); handleOpenBrief(b); } }} tabIndex={0} aria-label={'Open brief van ' + (b.companyName || 'klant')} className="tfa-dash-row" data-unseen={ctx.unseen ? '1' : undefined} style={{ borderBottom: '1px solid #EEECE3', cursor: 'pointer', background: ctx.unseen ? '#FBF9EC' : undefined }}>
+                  <tr key={b.id} onClick={() => handleOpenBrief(b)} onKeyDown={(e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) { e.preventDefault(); handleOpenBrief(b); } }} tabIndex={0} aria-label={'Open brief van ' + (b.companyName || 'klant')} className="tfa-dash-row" data-unseen={ctx.unseen ? '1' : undefined} style={{ cursor: 'pointer' }}>
                     {!readOnly && (
-                      <td className="tfa-sel-col" onClick={(e) => e.stopPropagation()} style={{ padding: '12px 0 12px 16px', width: 34 }}>
+                      <td className="tfa-sel-col" onClick={(e) => e.stopPropagation()} style={{ padding: '11px 0 11px 16px', width: 34 }}>
                         <input type="checkbox" aria-label={'Selecteer ' + (b.companyName || 'brief')} checked={checkedIds.has(b.id)} onChange={() => toggleChecked(b.id)} />
                       </td>
                     )}
                     {activeColumns.map((c, ci) => (
-                      <td key={c.key} className={ci === 0 ? 'tfa-first-col' : undefined} style={{ padding: '12px 16px', ...(c.cellStyle ? c.cellStyle(b, ctx) : null) }}>
+                      <td key={c.key} className={ci === 0 ? 'tfa-first-col' : undefined} style={{ padding: '11px 16px', ...(c.cellStyle ? c.cellStyle(b, ctx) : null) }}>
                         {c.cell(b, ctx)}
                       </td>
                     ))}
@@ -2239,19 +2285,21 @@ export default function DashboardClient({ briefs, readOnly = false }) {
               })}
               {pageItems.length === 0 && (
                 <tr>
-                  <td colSpan={activeColumns.length + (readOnly ? 0 : 1)} style={{ padding: '24px 16px', textAlign: 'center', color: '#6B675D' }}>Geen briefs in deze periode.</td>
+                  <td colSpan={activeColumns.length + (readOnly ? 0 : 1)} style={{ padding: '44px 16px', textAlign: 'center', color: '#6B675D' }}>Geen briefs gevonden.</td>
                 </tr>
               )}
             </tbody>
           </table>
         </div>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '12px 16px', borderTop: '1px solid #EEECE3', fontSize: 12.5, color: '#5C5850' }}>
-          <span>{totalPages > 1 ? `Pagina ${pageSafe} van ${totalPages} · ${sorted.length} briefs` : `${sorted.length} ${sorted.length === 1 ? 'brief' : 'briefs'}`}</span>
-          <div style={{ display: totalPages > 1 ? 'flex' : 'none', gap: 8 }}>
+        {totalPages > 1 && (
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '12px 16px', borderTop: '1px solid #F1EFE8', fontSize: 12.5, color: '#5C5850' }}>
+          <span>Pagina {pageSafe} van {totalPages}</span>
+          <div style={{ display: 'flex', gap: 8 }}>
             <button type="button" disabled={pageSafe <= 1} onClick={() => setPage((p) => p - 1)} style={{ border: '1px solid #C9C5B9', borderRadius: 8, background: '#FFFFFF', padding: '6px 12px', cursor: pageSafe <= 1 ? 'not-allowed' : 'pointer' }}>← Vorige</button>
             <button type="button" disabled={pageSafe >= totalPages} onClick={() => setPage((p) => p + 1)} style={{ border: '1px solid #C9C5B9', borderRadius: 8, background: '#FFFFFF', padding: '6px 12px', cursor: pageSafe >= totalPages ? 'not-allowed' : 'pointer' }}>Volgende →</button>
           </div>
         </div>
+        )}
       </div>
 
       {!readOnly && doneRows.length > 0 && (
@@ -2276,14 +2324,14 @@ export default function DashboardClient({ briefs, readOnly = false }) {
               Nieuw geleverde briefs verschijnen hier.
             </div>
           ) : (
-            <div style={{ background: '#FFFFFF', border: '1px solid #E3E0D5', borderRadius: 12, overflowX: 'auto' }}>
-              <table className="tfa-dash-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13.5 }}>
+            <div style={{ background: '#FFFFFF', border: '1px solid #E8E5DA', borderRadius: 12, overflowX: 'auto' }}>
+              <table className="tfa-dash-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
                 <thead>
-                  <tr style={{ borderBottom: '1px solid #E3E0D5', textAlign: 'left' }}>
+                  <tr style={{ textAlign: 'left' }}>
                     {['Bedrijf', 'Stem', 'Muziek', 'Agentschap', 'Spot', 'Geleverd', 'Geleverd aan'].map((h) => (
-                      <th key={h} style={{ padding: '11px 16px', color: '#5C5850', fontWeight: 500, fontSize: 12.5, whiteSpace: 'nowrap', background: '#FAF9F6' }}>{h}</th>
+                      <th key={h} style={{ padding: '10px 16px', color: '#6B675D', fontWeight: 500, fontSize: 12, whiteSpace: 'nowrap' }}>{h}</th>
                     ))}
-                    <th style={{ padding: '11px 16px', color: '#5C5850', fontWeight: 500, fontSize: 12.5, whiteSpace: 'nowrap', background: '#FAF9F6' }}>
+                    <th style={{ padding: '10px 16px', color: '#6B675D', fontWeight: 500, fontSize: 12, whiteSpace: 'nowrap' }}>
                       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
                         Gefactureerd
                         {toInvoice.length > 0 && doneVisible.some((b) => !b.invoicedAt) && (
@@ -2297,8 +2345,8 @@ export default function DashboardClient({ briefs, readOnly = false }) {
                 </thead>
                 <tbody>
                   {doneVisible.slice(0, doneShown).map((b) => (
-                    <tr key={b.id} className="tfa-dash-row" onClick={() => handleOpenBrief(b)} onKeyDown={(e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) { e.preventDefault(); handleOpenBrief(b); } }} tabIndex={0} aria-label={'Open brief van ' + (b.companyName || 'klant')} style={{ borderBottom: '1px solid #EEECE3', cursor: 'pointer' }}>
-                      <td style={{ padding: '12px 16px', fontWeight: 600, color: b.companyName ? '#1D1D1D' : '#6B675D' }}>{b.companyName || 'Nog geen bedrijfsnaam'}</td>
+                    <tr key={b.id} className="tfa-dash-row" onClick={() => handleOpenBrief(b)} onKeyDown={(e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) { e.preventDefault(); handleOpenBrief(b); } }} tabIndex={0} aria-label={'Open brief van ' + (b.companyName || 'klant')} style={{ cursor: 'pointer' }}>
+                      <td style={{ padding: '11px 16px', fontWeight: 500, color: b.companyName ? '#1D1D1D' : '#6B675D' }}>{b.companyName || 'Nog geen bedrijfsnaam'}</td>
                       <td style={{ padding: '12px 16px' }} onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
                         {b.selectedVoiceLabel ? (
                           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
@@ -3182,8 +3230,23 @@ export default function DashboardClient({ briefs, readOnly = false }) {
           .tfa-stats-grid .tfa-stat-label { font-size: 11px !important; gap: 5px !important; }
           .tfa-stats-grid .tfa-stat-num { font-size: 22px !important; margin-top: 2px !important; }
         }
-        .tfa-dash-row { transition: background .12s ease, box-shadow .12s ease; }
-        .tfa-dash-row:hover { background: rgba(230,200,88,.12); box-shadow: inset 3px 0 0 #E6C858, inset 0 0 0 1px rgba(230,200,88,.3); }
+        .tfa-dash-table { font-variant-numeric: tabular-nums; }
+        .tfa-dash-table select, .tfa-dash-table button, .tfa-dash-table input { font-family: inherit; }
+        .tfa-dash-table thead th { background: #FFFFFF; border-bottom: 1px solid #EEECE3; }
+        .tfa-dash-table tbody tr { border-bottom: 1px solid #F3F1EA; }
+        .tfa-dash-table tbody tr:last-child { border-bottom: 0; }
+        .tfa-dash-row { transition: background .12s ease; }
+        .tfa-dash-row:hover { background: #FAF8F1; }
+        .tfa-dash-row:focus-visible { outline: 2px solid #1D1D1D; outline-offset: -2px; }
+        .tfa-status-quiet:hover:not(:disabled), .tfa-status-quiet:focus-visible { border-color: #DAD6C8 !important; background: #FFFFFF url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' fill='none' stroke='%231D1D1D' stroke-width='1.6'%3E%3Cpath d='M1 1l4 4 4-4'/%3E%3C/svg%3E") no-repeat right 7px center !important; }
+        @media (hover: hover) {
+          .tfa-dash-table .tfa-sel-col input { opacity: 0; transition: opacity .12s ease; }
+          .tfa-dash-table:hover thead .tfa-sel-col input, .tfa-dash-table tr:hover .tfa-sel-col input, .tfa-dash-table .tfa-sel-col input:focus-visible, .tfa-dash-table .tfa-sel-col input:checked, .tfa-dash-table.tfa-has-sel .tfa-sel-col input { opacity: 1; }
+        }
+        @media (min-width: 1000px) {
+          .tfa-dash-scroll { overflow: visible !important; }
+          .tfa-dash-card .tfa-dash-table thead th { position: sticky; top: 0; z-index: 2; }
+        }
         .tfa-btn-glow { transition: filter .12s ease; }
         .tfa-btn-glow:hover { filter: brightness(1.08); }
         /* Summary tiles ("To-do", "Geleverd", ...) act as click-to-filter
@@ -3216,9 +3279,8 @@ export default function DashboardClient({ briefs, readOnly = false }) {
           .tfa-dash-table { min-width: 620px !important; }
           .tfa-dash-table td, .tfa-dash-table th { padding: 10px 12px !important; }
           .tfa-dash-table td.tfa-first-col, .tfa-dash-table th.tfa-first-col { position: sticky; left: 0; z-index: 1; background: #FFFFFF; box-shadow: 1px 0 0 #EEECE3; }
-          .tfa-dash-table th.tfa-first-col { background: #FAF9F6; }
-          .tfa-dash-table tr[data-unseen="1"] td.tfa-first-col { background: #FBF9EC; }
-          .tfa-dash-table tr:hover td.tfa-first-col { background: #FBF6E2 !important; }
+          .tfa-dash-table th.tfa-first-col { background: #FFFFFF; }
+          .tfa-dash-table tr:hover td.tfa-first-col { background: #FAF8F1 !important; }
         }
         @media (max-width: 560px) {
           .tfa-modal-grid { grid-template-columns: 1fr !important; }
