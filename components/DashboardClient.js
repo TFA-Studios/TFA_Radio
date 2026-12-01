@@ -28,7 +28,7 @@ const RANGES = [
   { key: '365d', label: 'Laatste jaar' },
   { key: 'all', label: 'Alles' },
 ];
-const PAGE_SIZE = 8;
+const PAGE_SIZE = 25;
 
 // Producer-editable workflow status. Persisted server-side via
 // PATCH /api/dashboard/briefs/:id/status — replaces the old auto-derived
@@ -1982,7 +1982,7 @@ export default function DashboardClient({ briefs, readOnly = false }) {
               onClick={() => setStatTilesMenuOpen((o) => !o)}
               style={{ border: '1px solid #C9C5B9', borderRadius: 8, background: '#FFFFFF', padding: '7px 14px', fontSize: 12.5, fontWeight: 600, cursor: 'pointer', color: '#1D1D1D', display: 'flex', alignItems: 'center', gap: 6 }}
             >
-              ⚙ Kaarten ({visibleStatTiles.length})
+              ⚙ Kaarten
             </button>
             {statTilesMenuOpen && (
               <>
@@ -2017,7 +2017,7 @@ export default function DashboardClient({ briefs, readOnly = false }) {
               onClick={() => setColumnsMenuOpen((o) => !o)}
               style={{ border: '1px solid #C9C5B9', borderRadius: 8, background: '#FFFFFF', padding: '7px 14px', fontSize: 12.5, fontWeight: 600, cursor: 'pointer', color: '#1D1D1D', display: 'flex', alignItems: 'center', gap: 6 }}
             >
-              ⚙ Kolommen ({activeColumns.length - 2})
+              ⚙ Kolommen
             </button>
             {columnsMenuOpen && (
               <>
@@ -2119,8 +2119,8 @@ export default function DashboardClient({ briefs, readOnly = false }) {
           </table>
         </div>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '12px 16px', borderTop: '1px solid #EEECE3', fontSize: 12.5, color: '#5C5850' }}>
-          <span>Pagina {pageSafe} van {totalPages}</span>
-          <div style={{ display: 'flex', gap: 8 }}>
+          <span>{totalPages > 1 ? `Pagina ${pageSafe} van ${totalPages} · ${sorted.length} briefs` : `${sorted.length} ${sorted.length === 1 ? 'brief' : 'briefs'}`}</span>
+          <div style={{ display: totalPages > 1 ? 'flex' : 'none', gap: 8 }}>
             <button type="button" disabled={pageSafe <= 1} onClick={() => setPage((p) => p - 1)} style={{ border: '1px solid #C9C5B9', borderRadius: 8, background: '#FFFFFF', padding: '6px 12px', cursor: pageSafe <= 1 ? 'not-allowed' : 'pointer' }}>← Vorige</button>
             <button type="button" disabled={pageSafe >= totalPages} onClick={() => setPage((p) => p + 1)} style={{ border: '1px solid #C9C5B9', borderRadius: 8, background: '#FFFFFF', padding: '6px 12px', cursor: pageSafe >= totalPages ? 'not-allowed' : 'pointer' }}>Volgende →</button>
           </div>
