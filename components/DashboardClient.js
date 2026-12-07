@@ -12,7 +12,7 @@ import BriefingPanel, { ToneCard } from './BriefingPanel';
 import { EmailStatusPanel } from './ProofPanels';
 import { reminderState, agoLabel, REMINDER_SHOW_AFTER_DAYS } from '../lib/reminders';
 import Indicator from './Indicator';
-import { scriptIndicator, productionIndicator, nextStepOf } from './statusIndicators';
+import { scriptIndicator, productionIndicator, nextStepOf, progressOf, wasReleasedBefore } from './statusIndicators';
 import { profileOfBrief, answersOfBrief } from '../lib/formProfile';
 import { diffWords, hasDiff, DiffPreview } from './textDiff';
 import { SCRIPT_SOURCE_META } from '../lib/reports';
@@ -116,11 +116,17 @@ const DEFAULT_COLUMN_KEYS = ['hoofdspotLength', 'assignedTo', 'airDate', 'update
 // production and review -> (once approved) hand-off.
 const MODAL_TABS = [
   { key: 'overzicht', label: 'Overzicht' },
-  { key: 'team', label: 'Team' },
+  { key: 'briefing', label: 'Briefing' },
+  { key: 'script', label: 'Script' },
+  { key: 'productie', label: 'Productie' },
+];
+// Agency logins (read-only) see no production or history; their voice and
+// music choices have their own tab.
+const READONLY_TABS = [
+  { key: 'overzicht', label: 'Overzicht' },
   { key: 'briefing', label: 'Briefing' },
   { key: 'script', label: 'Script' },
   { key: 'creatief', label: 'Stem & muziek' },
-  { key: 'productie', label: 'Productie & review' },
 ];
 // Appended only once the client has approved (see modalTabsFor below) — the
 // final WAV hand-off to whoever needs it (Advision Media today, potentially
@@ -133,7 +139,8 @@ const DELIVERY_TAB = { key: 'uitlevering', label: 'Uitlevering' };
 // Last and low-key: the full log of what was changed and decided, only for
 // when you need to trace something back (see HistoryPanel).
 const HISTORY_TAB = { key: 'historie', label: 'Historie' };
-function modalTabsFor(brief) {
+function modalTabsFor(brief, readOnly) {
+  if (readOnly) return READONLY_TABS;
   const base = brief && brief.reviewApprovedAt ? MODAL_TABS.concat([DELIVERY_TAB]) : MODAL_TABS;
   return base.concat([HISTORY_TAB]);
 }
@@ -481,16 +488,40 @@ function ScriptDraftsPanel({ brief, onUpdated, cardStyle }) {
   const btnDanger = { ...btnSecondary, color: '#C2513F', borderColor: '#E3B8AF' };
 
   return (
-    <div style={{ ...cardStyle, border: '1.5px solid ' + (released ? '#EEECE3' : '#E6C858'), background: released ? '#FFFFFF' : '#FBF9EC' }}>
+    <div style={{ ...cardStyle, border: '1px solid #ECE9DF', boxShadow: 'none', borderRadius: 12, padding: '20px 22px', background: '#FFFFFF' }}>
       <ModalSectionTitle>Scriptvoorstellen {released ? '· vrijgegeven' : '· nakijken'}</ModalSectionTitle>
       {released ? (
-        <div style={{ fontSize: 12.5, color: '#5C5850', lineHeight: 1.5 }}>
-          Vrijgegeven aan de klant op {formatShortDateTime(brief.scriptsReleasedAt)}.
-          {brief.finalizedAt ? ' De klant heeft alles bevestigd.' : ' De klant kiest nu een voorstel.'}
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
+          <div style={{ fontSize: 13, color: '#4A473F', lineHeight: 1.5 }}>
+            Vrijgegeven op {formatShortDateTime(brief.scriptsReleasedAt)}.
+            {brief.finalizedAt ? ' De klant heeft alles bevestigd.' : ' De klant kiest nu een voorstel.'}
+          </div>
+          {!brief.finalizedAt && (
+            <button
+              type="button"
+              disabled={!!busy}
+              onClick={async () => {
+                if (typeof window !== 'undefined' && !window.confirm('Scripts aanpassen of toevoegen? De klant ziet daarna weer de wachtpagina totdat je ze opnieuw vrijgeeft, en een eerder gemaakte keuze vervalt.')) return;
+                setBusy('reopen');
+                try {
+                  const res = await fetch(`/api/dashboard/briefs/${brief.id}/script-reopen`, { method: 'POST' });
+                  const data = await res.json().catch(() => ({}));
+                  if (!res.ok) setError(data.message || 'Dat is niet gelukt.');
+                  else onUpdated(data);
+                } catch (e) { setError('Geen verbinding. Probeer het opnieuw.'); }
+                setBusy('');
+              }}
+              style={{ border: '1px solid #D8D4C8', background: '#fff', borderRadius: 8, padding: '8px 14px', fontSize: 13, fontWeight: 500, cursor: 'pointer', color: '#1D1D1D' }}
+            >
+              {busy === 'reopen' ? 'Bezig…' : 'Scripts aanpassen of toevoegen'}
+            </button>
+          )}
         </div>
       ) : (
-        <div style={{ fontSize: 12.5, color: '#5C5850', lineHeight: 1.5, marginBottom: 10 }}>
-          De klant ziet nu een wachtpagina. Pas de teksten aan waar nodig en geef ze vrij: de klant krijgt dan een e-mail en kiest een voorstel.
+        <div style={{ fontSize: 13, color: '#4A473F', lineHeight: 1.5, marginBottom: 14 }}>
+          {wasReleasedBefore(brief)
+            ? 'De klant ziet de wachtpagina tot je opnieuw vrijgeeft. Pas aan of voeg toe en stuur ze opnieuw.'
+            : 'De klant ziet nu een wachtpagina. Pas de teksten aan waar nodig en geef ze vrij.'}
         </div>
       )}
 
@@ -715,7 +746,7 @@ function ScriptDraftsPanel({ brief, onUpdated, cardStyle }) {
       })()}
 
       {!released && drafts.length > 0 && (
-        <div style={{ marginBottom: 14, background: '#FFFFFF', border: '1.5px dashed #E6C858', borderRadius: 12, padding: '14px 18px' }}>
+        <div style={{ marginBottom: 14, background: '#FFFFFF', border: '1px dashed #D8D4C8', borderRadius: 12, padding: '14px 18px' }}>
           <div style={{ fontSize: 14, fontWeight: 700 }}>
             Nieuw voorstel toevoegen <span style={{ fontWeight: 400, fontSize: 12.5, color: '#5C5850' }}>({drafts.length} van max. {MAX_DRAFTS} in de lijst)</span>
           </div>
@@ -779,7 +810,7 @@ function ScriptDraftsPanel({ brief, onUpdated, cardStyle }) {
         <>
           <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', paddingTop: 4 }}>
             <button type="button" disabled={!!busy || running || sendCount === 0 || sendCount > MAX_SEND} onClick={release} className="btn-primary" style={{ padding: '11px 20px', flex: 'none' }}>
-              {busy === 'release' ? 'Bezig…' : 'Vrijgeven aan klant' + (drafts.length ? ' (' + sendCount + ' van ' + drafts.length + ' voorstellen)' : '')}
+              {busy === 'release' ? 'Bezig…' : (wasReleasedBefore(brief) ? 'Opnieuw vrijgeven aan klant' : 'Vrijgeven aan klant') + (drafts.length ? ' (' + sendCount + ' van ' + drafts.length + ' voorstellen)' : '')}
             </button>
             <button type="button" disabled={!!busy || running} onClick={() => setRegenOpen(!regenOpen)} aria-expanded={regenOpen} style={{ ...btnSecondary, background: regenOpen ? '#F4F1E4' : '#fff' }}>
               Alles opnieuw schrijven…
@@ -1008,7 +1039,7 @@ function ScriptAuditPanel({ brief, cardStyle, onUpdated }) {
 }
 
 function ModalSectionTitle({ children }) {
-  return <div style={{ fontSize: 13, fontWeight: 700, color: '#1D1D1D', marginBottom: 10 }}>{children}</div>;
+  return <div style={{ fontSize: 12, fontWeight: 500, color: '#6B675D', textTransform: 'uppercase', letterSpacing: '.06em', marginBottom: 14, display: 'flex', alignItems: 'center', gap: 8 }}>{children}</div>;
 }
 
 // One round's feedback list, in the dashboard's Productie & review tab.
@@ -1149,7 +1180,7 @@ export default function DashboardClient({ briefs, readOnly = false }) {
   const [showTests, setShowTests] = useState(false);
   const [archiveBusy, setArchiveBusy] = useState(false);
   const [remindBusy, setRemindBusy] = useState(false);
-  const [doneFilter, setDoneFilter] = useState('open'); // 'open' = te factureren, 'all'
+  const [doneFilter, setDoneFilter] = useState('all'); // 'all' = alles, 'open' = te factureren
   const [doneShown, setDoneShown] = useState(DONE_PAGE);
   const [invoiceBusy, setInvoiceBusy] = useState(false);
   const [copied, setCopied] = useState(''); // 'briefId:voice' / 'briefId:music'
@@ -1915,6 +1946,62 @@ export default function DashboardClient({ briefs, readOnly = false }) {
     return list;
   }, [searched, sortField, sortDir]);
 
+  // Voice and music the client chose. One card each, side by side; staff can
+  // copy both for the voice-over brief and mark which track was actually used.
+  function renderCreatief() {
+    const tracks = parseSelectedTracks(selected);
+    const used = finalTrackOf(selected);
+    const dash = <span style={{ color: '#767167' }} aria-label="Nog niet gekozen" role="img">—</span>;
+    return (
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 20, alignItems: 'start' }}>
+        <div style={refCardStyle}>
+          <ModalSectionTitle>Stem</ModalSectionTitle>
+          {selected.selectedVoiceLabel ? (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <span style={{ fontWeight: 500, fontSize: 15 }}>{selected.selectedVoiceLabel}</span>
+              {!readOnly && <CopyButton text={selected.selectedVoiceLabel} />}
+            </div>
+          ) : dash}
+        </div>
+        <div style={refCardStyle}>
+          <ModalSectionTitle>Muziek</ModalSectionTitle>
+          {!tracks.length ? dash : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              {tracks.length > 1 && !readOnly && (
+                <div style={{ ...META_TEXT, marginBottom: 6 }}>
+                  {used ? 'Klik een andere track aan als die uiteindelijk is gebruikt.' : 'Nog niet vastgelegd welke track is gebruikt. Klik er één aan.'}
+                </div>
+              )}
+              {tracks.map((t, i) => {
+                const isUsed = tracks.length === 1 || (used && used.id === t.id);
+                const pick = tracks.length > 1 && !readOnly;
+                return (
+                  <div
+                    key={t.id || i}
+                    role={pick ? 'button' : undefined}
+                    tabIndex={pick ? 0 : undefined}
+                    onClick={pick ? () => handleMetaChange(selected.id, { usedTrackId: t.id }) : undefined}
+                    onKeyDown={pick ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleMetaChange(selected.id, { usedTrackId: t.id }); } } : undefined}
+                    className={pick ? 'tfa-pick-row' : undefined}
+                    style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 10px', margin: '0 -10px', borderRadius: 8, cursor: pick ? 'pointer' : 'default' }}
+                  >
+                    <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: '50%', flex: 'none', background: isUsed ? '#D4AE2E' : '#D9D5C7' }} />
+                    <div style={{ minWidth: 0, flex: 1 }}>
+                      <div style={{ fontWeight: isUsed ? 500 : 400 }}>{t.title || 'Onbekende track'}{t.artist ? ` (${t.artist})` : ''}</div>
+                      <div style={META_TEXT}>{t.playlistName || 'categorie onbekend'}</div>
+                    </div>
+                    {tracks.length > 1 && isUsed && <span style={{ ...META_TEXT, color: '#6E5410', fontWeight: 500 }}>Gebruikt</span>}
+                    {isUsed && !readOnly && <span onClick={(e) => e.stopPropagation()}><CopyButton text={trackText(t)} /></span>}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
   const scriptsWaiting = !!(selected && !readOnly && selected.submittedAt && !selected.scriptsReleasedAt && !selected.finalizedAt);
 
   // Previous / next client in the list as currently filtered and sorted.
@@ -1958,8 +2045,8 @@ export default function DashboardClient({ briefs, readOnly = false }) {
   // ONLY marks something actionable (an input, a dropdown, the Productie
   // tab), plain marks read-only reference info (Contact, Levering, Script,
   // Stem, Muziek) — so the gold accent actually means something again.
-  const modalCardStyle = { background: '#FBF9EC', border: '1.5px solid #EAE3C4', borderLeft: '4px solid #E6C858', borderRadius: '4px 12px 12px 4px', padding: '14px 16px', boxShadow: '0 1px 6px rgba(29,29,29,.05)' };
-  const refCardStyle = { background: '#FFFFFF', border: '1px solid #E3E0D5', borderRadius: 12, padding: '14px 16px', boxShadow: '0 1px 6px rgba(29,29,29,.05)' };
+  const modalCardStyle = { background: '#FFFFFF', border: '1px solid #ECE9DF', borderRadius: 12, padding: '20px 22px' };
+  const refCardStyle = { background: '#FFFFFF', border: '1px solid #ECE9DF', borderRadius: 12, padding: '20px 22px' };
   // Active tile always highlights in the brand's gold, regardless of that
   // status's own accent color (used only for its number/label) — one
   // consistent "this is the active filter" signal instead of a color that
@@ -2307,11 +2394,11 @@ export default function DashboardClient({ briefs, readOnly = false }) {
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10, flexWrap: 'wrap' }}>
             <h2 id="tfa-done-title" style={{ fontSize: 16, fontWeight: 600, margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
               Afgerond
-              <span style={{ color: '#6B675D', fontWeight: 400 }}>{toInvoice.length}</span>
+              <span style={{ color: '#6B675D', fontWeight: 400 }}>{doneRows.length}</span>
               <span className="tfa-info" tabIndex={0} role="note" aria-label="Uitleg" data-tip="Alle geleverde briefs, ook gearchiveerde. Kopieer stem en muziek voor de factuur en vink daarna af.">ⓘ</span>
             </h2>
             <div role="group" aria-label="Afgerond filter" style={{ marginLeft: 'auto', display: 'inline-flex', border: '1px solid #C9C5B9', borderRadius: 999, overflow: 'hidden', background: '#FFFFFF' }}>
-              {[['open', 'Te factureren'], ['all', 'Alles']].map(([k, label]) => (
+              {[['all', 'Alles'], ['open', toInvoice.length > 0 ? 'Te factureren (' + toInvoice.length + ')' : 'Te factureren']].map(([k, label]) => (
                 <button key={k} type="button" aria-pressed={doneFilter === k} onClick={() => { setDoneFilter(k); setDoneShown(DONE_PAGE); setJustInvoiced(new Set()); }}
                   style={{ border: 0, padding: '6px 14px', fontSize: 12.5, cursor: 'pointer', background: doneFilter === k ? '#1D1D1D' : 'transparent', color: doneFilter === k ? '#FFFFFF' : '#1D1D1D' }}>{label}</button>
               ))}
@@ -2460,7 +2547,7 @@ export default function DashboardClient({ briefs, readOnly = false }) {
               tab switch (see setModalTab below) so you're never left
               scrolled halfway down a tab you just arrived at. */}
           <div
-            style={{ background: '#FFFFFF', width: '100%', height: '100%', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}
+            style={{ background: '#F6F4EC', width: '100%', height: '100%', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}
           >
             <div style={{ padding: '14px ' + PAGE_GUTTER + ' 0', flex: 'none' }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 14 }}>
@@ -2475,87 +2562,105 @@ export default function DashboardClient({ briefs, readOnly = false }) {
                   </div>
                 )}
               </div>
-              <div className="tfa-ws-title-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
-                <div className="tfa-ws-title" style={{ minWidth: 0 }}>
-                  <h2 style={{ fontSize: 22, fontWeight: 500, letterSpacing: '-.01em', margin: 0, lineHeight: 1.25 }}>{selected.companyName || 'Nog geen bedrijfsnaam'}</h2>
-                </div>
-                <div className="tfa-ws-controls" style={{ display: 'flex', alignItems: 'center', gap: 10, flex: 'none' }}>
-                  <StatusSelect disabled={readOnly} brief={selected} onChange={handleStatusChange} />
-                  {!readOnly && (() => {
-                    const st = reminderState(selected);
-                    if (!st.target) return null;
-                    const tip = !st.hasEmail ? 'Er is geen e-mailadres bekend.' : st.tooSoon ? 'Er is al een herinnering verstuurd (' + agoLabel(st.lastAt) + ').' : 'Vraagt de klant om ' + st.target.ask + '. Gaat naar ' + selected.contactEmail + '.';
-                    return (
-                      <button
-                        type="button"
-                        title={tip}
-                        disabled={!st.canSend || remindBusy}
-                        onClick={() => handleRemind(selected)}
-                        style={{ border: '1px solid #D2CFC8', background: '#FFFFFF', borderRadius: 8, padding: '6px 12px', fontSize: 12, fontWeight: 600, cursor: st.canSend ? 'pointer' : 'not-allowed', color: '#1D1D1D', opacity: st.canSend ? 1 : 0.55, whiteSpace: 'nowrap' }}
-                      >
-                        {remindBusy ? 'Bezig…' : st.tooSoon ? 'Herinnerd ' + agoLabel(st.lastAt) : st.lastAt ? 'Herinner opnieuw' : 'Herinner klant'}
-                      </button>
-                    );
-                  })()}
-                  {!readOnly && (
-                    <div style={{ position: 'relative' }}>
-                      <button
-                        type="button"
-                        aria-haspopup="menu"
-                        aria-expanded={briefMenuOpen}
-                        aria-label="Meer acties"
-                        disabled={archiveBusy}
-                        onClick={() => setBriefMenuOpen((o) => !o)}
-                        style={{ border: '1px solid #D2CFC8', background: '#FFFFFF', borderRadius: 8, padding: '6px 12px', fontSize: 14, fontWeight: 700, cursor: 'pointer', color: '#5C5850', lineHeight: 1.2 }}
-                      >
-                        ⋯
-                      </button>
-                      {briefMenuOpen && (
-                        <>
-                          <div onClick={() => setBriefMenuOpen(false)} style={{ position: 'fixed', inset: 0, zIndex: 20 }} />
-                          <div role="menu" style={{ position: 'absolute', right: 0, top: 'calc(100% + 6px)', zIndex: 21, minWidth: 190, background: '#FFFFFF', border: '1px solid #E3E0D5', borderRadius: 8, boxShadow: '0 8px 24px rgba(29,29,29,.12)', padding: 6 }}>
-                            <button type="button" role="menuitem" onClick={() => { setBriefMenuOpen(false); setArchived([selected.id], !selected.archivedAt); }} style={briefMenuItem}>
-                              {selected.archivedAt ? 'Terugzetten' : 'Archiveren'}
-                            </button>
-                            <button type="button" role="menuitem" onClick={() => { setBriefMenuOpen(false); setTest([selected.id], !selected.isTest); }} style={briefMenuItem}>
-                              {selected.isTest ? 'Geen test' : 'Markeer als test'}
-                            </button>
-                            {(selected.archivedAt || selected.isTest) && (
-                              <button type="button" role="menuitem" onClick={() => { setBriefMenuOpen(false); setDeleteAsk([selected.id]); }} style={{ ...briefMenuItem, color: '#C2513F' }}>
-                                Verwijderen…
-                              </button>
-                            )}
-                          </div>
-                        </>
+              {(() => {
+                const next = readOnly ? null : nextStepOf(selected);
+                const rem = readOnly ? null : reminderState(selected);
+                const goTab = (t) => { setModalTab(t); if (modalBodyRef.current) modalBodyRef.current.scrollTop = 0; };
+                const showRem = rem && rem.target && next && next.who === 'client';
+                // One primary action that follows the next step. Waiting on the client:
+                // remind them. TFA's turn: jump to where it is handled (not shown when
+                // you are already there).
+                let primary = null;
+                if (next && next.who === 'client' && showRem) {
+                  if (rem.canSend) primary = { label: rem.lastAt ? 'Herinner opnieuw' : 'Herinner klant', onClick: () => handleRemind(selected), busy: remindBusy, title: 'Vraagt de klant om ' + rem.target.ask + '. Gaat naar ' + selected.contactEmail + '.' };
+                  else if (rem.tooSoon) primary = { label: 'Herinnerd ' + agoLabel(rem.lastAt), disabled: true, title: 'Er is al een herinnering verstuurd.' };
+                  else primary = { label: 'Herinner klant', disabled: true, title: !rem.hasEmail ? 'Er is geen e-mailadres bekend.' : '' };
+                } else if (next && next.who === 'us' && modalTab !== next.tab) {
+                  const labels = { review_scripts: 'Naar scripts', check_script: 'Script controleren', new_script: 'Naar scripts', start_production: 'Naar productie', feedback: 'Feedback bekijken', deliver: 'Naar uitlevering' };
+                  primary = { label: labels[next.key] || 'Openen', onClick: () => goTab(next.tab) };
+                }
+                const dotColor = !next ? null : next.who === 'us' ? '#D4AE2E' : next.who === 'done' ? '#1D7A46' : '#B8B4A6';
+                return (
+                  <div className="tfa-ws-title-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 16, flexWrap: 'wrap' }}>
+                    <div className="tfa-ws-title" style={{ minWidth: 0 }}>
+                      <h2 style={{ fontSize: 26, fontWeight: 600, letterSpacing: '-.01em', margin: 0, lineHeight: 1.2 }}>{selected.companyName || 'Nog geen bedrijfsnaam'}</h2>
+                      {next && (
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8, flexWrap: 'wrap', fontSize: 14, color: '#4A473F' }}>
+                          <span aria-hidden="true" style={{ width: 7, height: 7, borderRadius: '50%', background: dotColor, flex: 'none' }} />
+                          <span>{next.label}</span>
+                          {next.who === 'client' && rem && rem.target && (
+                            <span style={{ fontSize: 12.5, color: '#767167' }}>
+                              {rem.waitingDays >= 1 ? rem.waitingDays + ' d' : ''}
+                              {rem.lastAt ? (rem.waitingDays >= 1 ? ' · ' : '') + (rem.count > 1 ? rem.count + '× herinnerd, laatst ' : 'herinnerd ') + agoLabel(rem.lastAt) : ''}
+                            </span>
+                          )}
+                        </div>
                       )}
                     </div>
-                  )}
-                </div>
-              </div>
-
-
-              {remindMsg ? (
-                <div role="status" style={{ marginTop: 10, fontSize: 12.5, fontWeight: 600, color: remindMsg.ok ? '#1F6B4A' : '#C2513F' }}>{remindMsg.text}</div>
-              ) : !readOnly && (() => {
-                const st = reminderState(selected);
-                if (!st.target || !st.lastAt) return null;
-                return (
-                  <div style={{ marginTop: 10, fontSize: 12.5, color: '#5C5850' }}>
-                    {st.count > 1 ? st.count + ' herinneringen verstuurd, de laatste ' : 'Klant herinnerd '}{agoLabel(st.lastAt)} ({formatShortDateTime(st.lastAt)}). Details staan in Historie.
+                    <div className="tfa-ws-controls" style={{ display: 'flex', alignItems: 'center', gap: 8, flex: 'none' }}>
+                      {primary && (
+                        <button
+                          type="button"
+                          title={primary.title}
+                          disabled={primary.disabled || primary.busy}
+                          onClick={primary.onClick}
+                          style={{ border: 0, background: '#1D1D1D', color: '#FFFFFF', borderRadius: 8, padding: '8px 14px', fontSize: 13.5, fontWeight: 500, cursor: primary.disabled ? 'not-allowed' : 'pointer', opacity: primary.disabled ? 0.55 : 1, whiteSpace: 'nowrap' }}
+                        >
+                          {primary.busy ? 'Bezig…' : primary.label}
+                        </button>
+                      )}
+                      <StatusSelect disabled={readOnly} brief={selected} onChange={handleStatusChange} compact />
+                      {!readOnly && (
+                        <div style={{ position: 'relative' }}>
+                          <button
+                            type="button"
+                            aria-haspopup="menu"
+                            aria-expanded={briefMenuOpen}
+                            aria-label="Meer acties"
+                            disabled={archiveBusy}
+                            onClick={() => setBriefMenuOpen((o) => !o)}
+                            style={{ border: '1px solid #ECE9DF', background: '#FFFFFF', borderRadius: 8, padding: '6px 12px', fontSize: 14, fontWeight: 700, cursor: 'pointer', color: '#5C5850', lineHeight: 1.2 }}
+                          >
+                            ⋯
+                          </button>
+                          {briefMenuOpen && (
+                            <>
+                              <div onClick={() => setBriefMenuOpen(false)} style={{ position: 'fixed', inset: 0, zIndex: 20 }} />
+                              <div role="menu" style={{ position: 'absolute', right: 0, top: 'calc(100% + 6px)', zIndex: 21, minWidth: 200, background: '#FFFFFF', border: '1px solid #ECE9DF', borderRadius: 10, boxShadow: '0 8px 24px rgba(29,29,29,.10)', padding: 6 }}>
+                                <a role="menuitem" href={`/api/dashboard/briefs/${selected.id}/pdf`} onClick={() => setBriefMenuOpen(false)} style={{ ...briefMenuItem, textDecoration: 'none', boxSizing: 'border-box' }}>Download PDF</a>
+                                <button type="button" role="menuitem" onClick={() => { setBriefMenuOpen(false); setTest([selected.id], !selected.isTest); }} style={briefMenuItem}>
+                                  {selected.isTest ? 'Geen test' : 'Markeer als test'}
+                                </button>
+                                <button type="button" role="menuitem" onClick={() => { setBriefMenuOpen(false); setArchived([selected.id], !selected.archivedAt); }} style={briefMenuItem}>
+                                  {selected.archivedAt ? 'Terugzetten' : 'Archiveren'}
+                                </button>
+                                {(selected.archivedAt || selected.isTest) && (
+                                  <button type="button" role="menuitem" onClick={() => { setBriefMenuOpen(false); setDeleteAsk([selected.id]); }} style={{ ...briefMenuItem, color: '#C2513F' }}>
+                                    Verwijderen…
+                                  </button>
+                                )}
+                              </div>
+                            </>
+                          )}
+                        </div>
+                      )}
+                    </div>
                   </div>
                 );
               })()}
+
+              {remindMsg && (
+                <div role="status" style={{ marginTop: 10, fontSize: 12.5, fontWeight: 500, color: remindMsg.ok ? '#1F6B4A' : '#C2513F' }}>{remindMsg.text}</div>
+              )}
 
               {/* Underline tabs on one line (they used to be pills that
                   wrapped onto two rows in the narrow dialog). The small dot
                   after Productie / Uitlevering replaces the badge that used
                   to be embedded in the tab itself. */}
-              <div role="tablist" style={{ display: 'flex', alignItems: 'flex-end', gap: 4, marginTop: 14, overflowX: 'auto', boxShadow: 'inset 0 -1px 0 #E3E0D5' }}>
-                {modalTabsFor(selected).filter((t) => !readOnly || t.key === 'overzicht' || t.key === 'briefing' || t.key === 'script' || t.key === 'creatief').map((t) => {
+              <div role="tablist" className="tfa-modal-tabs" style={{ display: 'flex', alignItems: 'flex-end', gap: 26, marginTop: 20, overflowX: 'auto', boxShadow: 'inset 0 -1px 0 #ECE9DF' }}>
+                {modalTabsFor(selected, readOnly).map((t) => {
                   const active = modalTab === t.key;
-                  // Scripts waiting for TFA: the Script tab itself turns a soft red while
-                  // you are on another tab (no extra row, nothing shifts).
-                  const attention = t.key === 'script' && !active && scriptsWaiting;
+                  const needsYou = t.key === 'script' && (scriptsWaiting || scriptCheckState(selected) === 'pending' || scriptCheckState(selected) === 'nofit');
                   return (
                     <button
                       key={t.key}
@@ -2565,38 +2670,28 @@ export default function DashboardClient({ briefs, readOnly = false }) {
                       className="tfa-modal-tab"
                       onClick={() => { setModalTab(t.key); if (modalBodyRef.current) modalBodyRef.current.scrollTop = 0; }}
                       style={{
-                        border: '1px solid ' + (active ? '#E3E0D5' : attention ? '#E8C3BB' : 'transparent'),
-                        borderBottom: 'none',
-                        borderTop: active ? '3px solid #E6C858' : attention ? '3px solid #C2513F' : '3px solid transparent',
-                        borderRadius: '10px 10px 0 0',
-                        padding: active ? '10px 18px 11px' : '9px 18px 10px',
-                        fontSize: 13.5, fontWeight: 600, cursor: 'pointer', whiteSpace: 'nowrap', flex: 'none',
-                        background: active ? '#F6F4EC' : attention ? '#FBE9E5' : '#F1EFE7',
-                        color: active ? '#1D1D1D' : attention ? '#8E3B2D' : '#5C5850',
+                        border: 0, borderBottom: '2px solid ' + (active ? '#E6C858' : 'transparent'), background: 'none', borderRadius: 0,
+                        padding: '8px 0 11px', fontSize: 14, fontWeight: active ? 500 : 400, cursor: 'pointer', whiteSpace: 'nowrap', flex: 'none',
+                        color: active ? '#1D1D1D' : '#6B675D', display: 'inline-flex', alignItems: 'center', gap: 7,
                       }}
                     >
                       {t.label}
-                      {t.key === 'script' && (scriptsWaiting || scriptCheckState(selected) === 'pending' || scriptCheckState(selected) === 'nofit') && (
-                        <span aria-hidden="true" title="Script check nodig" style={{ display: 'inline-block', width: 7, height: 7, borderRadius: 999, background: '#C2513F', marginLeft: 7, verticalAlign: 'middle' }} />
-                      )}
-                      {t.key === 'productie' && selected.productionStatus && (
-                        <span aria-hidden="true" title={PRODUCTION_STATUS_LABELS[selected.productionStatus] || selected.productionStatus} style={{ display: 'inline-block', width: 7, height: 7, borderRadius: 999, background: selected.reviewApprovedAt ? '#1D7A46' : '#E6C858', marginLeft: 7, verticalAlign: 'middle' }} />
-                      )}
-                      {t.key === 'uitlevering' && (
-                        <span aria-hidden="true" title={selected.deliveredAt ? 'Geleverd' : 'Nog te leveren'} style={{ display: 'inline-block', width: 7, height: 7, borderRadius: 999, background: selected.deliveredAt ? '#1D7A46' : '#E6C858', marginLeft: 7, verticalAlign: 'middle' }} />
-                      )}
+                      {needsYou && <span aria-hidden="true" title="Wacht op jou" style={{ width: 6, height: 6, borderRadius: 999, background: '#C2513F' }} />}
+                      {t.key === 'uitlevering' && !selected.deliveredAt && <span aria-hidden="true" title="Nog te leveren" style={{ width: 6, height: 6, borderRadius: 999, background: '#D4AE2E' }} />}
+                      {t.key === 'uitlevering' && selected.deliveredAt && <span aria-hidden="true" title="Geleverd" style={{ width: 6, height: 6, borderRadius: 999, background: '#1D7A46' }} />}
                     </button>
                   );
                 })}
               </div>
             </div>
 
-            <div ref={modalBodyRef} tabIndex={0} role="region" aria-label="Briefinhoud" style={{ flex: 1, overflowY: 'auto', padding: '0 ' + PAGE_GUTTER + ' 26px', background: '#F6F4EC' }}>
+            <div ref={modalBodyRef} tabIndex={0} role="region" aria-label="Briefinhoud" style={{ flex: 1, overflowY: 'auto', padding: '0 ' + PAGE_GUTTER + ' 48px', background: '#F6F4EC' }}>
 
+            {modalTab === 'productie' && !readOnly && <div style={{ marginTop: 24 }}>{renderCreatief()}</div>}
             {modalTab === 'productie' && (
             <div
               style={{
-                marginTop: 16, background: '#FBF9EC', border: '1.5px solid #E6C858', borderRadius: 12, padding: '16px 18px', boxShadow: '0 4px 18px rgba(230,200,88,.18)',
+                marginTop: 20, background: '#FFFFFF', border: '1px solid #ECE9DF', borderRadius: 12, padding: '20px 22px',
               }}
             >
               {(() => {
@@ -2711,7 +2806,7 @@ export default function DashboardClient({ briefs, readOnly = false }) {
             {modalTab === 'uitlevering' && selected.reviewApprovedAt && (
             <div
               style={{
-                marginTop: 16, background: '#FBF9EC', border: '1.5px solid #E6C858', borderRadius: 12, padding: '16px 18px', boxShadow: '0 4px 18px rgba(230,200,88,.18)',
+                marginTop: 20, background: '#FFFFFF', border: '1px solid #ECE9DF', borderRadius: 12, padding: '20px 22px',
               }}
             >
               {/* Deliberately generic, not Advision-specific — this same tab
@@ -2795,8 +2890,30 @@ export default function DashboardClient({ briefs, readOnly = false }) {
             )}
 
             {modalTab === 'overzicht' && (
-            <div className="tfa-modal-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px 14px', marginTop: 16 }}>
+            <div className="tfa-modal-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20, marginTop: 24 }}>
               {!readOnly && <div style={{ gridColumn: '1 / -1' }}><EmailStatusPanel briefId={selected.id} onlyProblems onOpenHistory={() => { setModalTab('historie'); if (modalBodyRef.current) modalBodyRef.current.scrollTop = 0; }} /></div>}
+              {!readOnly && (
+                <div style={{ ...refCardStyle, gridColumn: '1 / -1' }}>
+                  <ModalSectionTitle>Voortgang</ModalSectionTitle>
+                  <ol style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 16 }}>
+                    {progressOf(selected).map((st) => {
+                      const col = st.state === 'done' ? '#1D7A46' : st.state === 'now' ? '#D4AE2E' : '#CFCBBE';
+                      return (
+                        <li key={st.key} style={{ display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0 }}>
+                          <span aria-hidden="true" style={{ height: 3, borderRadius: 3, background: col }} />
+                          <span style={{ fontSize: 13.5, fontWeight: st.state === 'todo' ? 400 : 500, color: st.state === 'todo' ? '#8A8678' : '#1D1D1D' }}>
+                            {st.label}
+                          </span>
+                          <span style={{ fontSize: 12, color: '#767167', lineHeight: 1.4 }}>
+                            {st.state === 'done' ? formatShortDateTime(st.at) : ''}{st.sub ? (st.state === 'done' ? ' · ' : '') + st.sub : ''}
+                          </span>
+                        </li>
+                      );
+                    })}
+                  </ol>
+                </div>
+              )}
+
               <div style={{ ...refCardStyle, gridColumn: '1 / -1' }}>
                 <ModalSectionTitle>Over het bedrijf</ModalSectionTitle>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 8 }}>
@@ -2879,10 +2996,10 @@ export default function DashboardClient({ briefs, readOnly = false }) {
 
             {modalTab === 'briefing' && <BriefingPanel brief={selected} showProof={!readOnly} />}
 
-            {modalTab === 'team' && (
-            <div style={{ marginTop: 16 }}>
-              <div style={modalCardStyle}>
-                <ModalSectionTitle>Team</ModalSectionTitle>
+            {modalTab === 'overzicht' && !readOnly && (
+            <div style={{ marginTop: 20 }}>
+              <div style={refCardStyle}>
+                <ModalSectionTitle>Team en notities</ModalSectionTitle>
                 <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
                   <div style={{ flex: '1 1 200px' }}>
                     <div style={{ fontSize: 12, fontWeight: 500, color: '#5C5850', marginBottom: 4 }}>Toegewezen aan</div>
@@ -2931,7 +3048,7 @@ export default function DashboardClient({ briefs, readOnly = false }) {
                   </div>
                 </div>
 
-                <div style={{ marginTop: 16, paddingTop: 14, borderTop: '1px solid #EAE3C4' }}>
+                <div style={{ marginTop: 16, paddingTop: 14, borderTop: '1px solid #ECE9DF' }}>
                   <div style={{ fontSize: 12, fontWeight: 500, color: '#5C5850', marginBottom: 8 }}>
                     Interne notities <span style={{ opacity: 0.7 }}>(niet zichtbaar voor de klant)</span>
                   </div>
@@ -3031,7 +3148,7 @@ export default function DashboardClient({ briefs, readOnly = false }) {
             )}
 
             {modalTab === 'script' && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 14, marginTop: 16 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 20, marginTop: 24 }}>
               {!selected.submittedAt && (
                 <div style={{ ...refCardStyle, fontSize: 13.5, color: '#6B675D' }}>
                   De klant heeft de brief nog niet verstuurd, dus er is nog geen script.
@@ -3055,7 +3172,7 @@ export default function DashboardClient({ briefs, readOnly = false }) {
                   setSelected((cur) => (cur && cur.id === updated.id ? { ...cur, ...updated } : cur));
                 }}
               />
-              {!(selected.submittedAt && !selected.scriptsReleasedAt) && (() => {
+              {!(selected.submittedAt && !selected.scriptsReleasedAt) && !(selected.scriptsReleasedAt && !selected.finalizedAt && !/script_chosen/.test(String(selected.eventLog || ''))) && (() => {
                 // Was missing the brief's variations entirely — the client
                 // could always see them on their own overview page and in
                 // the confirmation email, but the dashboard's Script card
@@ -3149,71 +3266,15 @@ export default function DashboardClient({ briefs, readOnly = false }) {
             )}
 
             {modalTab === 'historie' && !readOnly && (
-            <div style={{ marginTop: 16 }}>
+            <div style={{ marginTop: 24 }}>
               <EmailStatusPanel briefId={selected.id} />
-              <div style={{ height: 12 }} />
+              <div style={{ height: 20 }} />
               <HistoryPanel brief={selected} cardStyle={refCardStyle} />
             </div>
             )}
 
             {modalTab === 'creatief' && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 14, marginTop: 16 }}>
-              <div style={refCardStyle}>
-                <ModalSectionTitle>Stem</ModalSectionTitle>
-                <Field label="Gekozen stem" empty={!selected.selectedVoiceLabel}>{selected.selectedVoiceLabel || 'Nog niet gekozen'}</Field>
-              </div>
-
-              <div style={refCardStyle}>
-                <ModalSectionTitle>Muziek</ModalSectionTitle>
-                {(() => {
-                  const tracks = parseSelectedTracks(selected);
-                  if (!tracks.length) return <div style={{ fontSize: 13.5, color: '#6B675D' }}>Nog niet gekozen</div>;
-                  // With only 1 candidate there's no ambiguity to resolve —
-                  // that one is simply what's used, no picker needed. With
-                  // more than one, a producer has to say which one actually
-                  // ended up in the final production (see finalTrackOf in
-                  // components/flowData.js) — this feeds both the final
-                  // delivery email and, eventually, the accountant's
-                  // invoice, so leaving it unmarked is a real gap, not a
-                  // cosmetic one.
-                  const usedTrack = finalTrackOf(selected);
-                  return (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                      {tracks.length > 1 && (
-                        <div style={{ fontSize: 11, color: '#6B675D', marginBottom: 2 }}>
-                          {usedTrack ? 'Klik om aan te passen welke track uiteindelijk gebruikt is.' : 'Nog niet vastgelegd welke track gebruikt is — klik er één aan.'}
-                        </div>
-                      )}
-                      {tracks.map((t, i) => {
-                        const isUsed = tracks.length === 1 || (usedTrack && usedTrack.id === t.id);
-                        return (
-                          <div
-                            key={t.id || i}
-                            onClick={tracks.length > 1 ? () => handleMetaChange(selected.id, { usedTrackId: t.id }) : undefined}
-                            style={{
-                              display: 'flex', alignItems: 'center', gap: 8, padding: '6px 8px', borderRadius: 8,
-                              background: isUsed ? '#FBF0C8' : '#F3F1EA', cursor: tracks.length > 1 ? 'pointer' : 'default',
-                              border: isUsed && tracks.length > 1 ? '1px solid #E6C858' : '1px solid transparent',
-                            }}
-                          >
-                            <div style={{ width: 16, height: 16, borderRadius: '50%', background: isUsed ? '#E6C858' : '#D9D5C7', fontSize: 11, fontWeight: 700, flex: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                              {isUsed && tracks.length > 1 ? '✓' : i + 1}
-                            </div>
-                            <div style={{ minWidth: 0, flex: 1 }}>
-                              <div style={{ fontSize: 12.5, fontWeight: 700 }}>{t.title || 'Onbekende track'}{t.artist ? ` (${t.artist})` : ''}</div>
-                              <div style={{ fontSize: 11, color: '#6E5410', fontWeight: 600 }}>{t.playlistName || 'categorie onbekend'}</div>
-                            </div>
-                            {tracks.length > 1 && isUsed && (
-                              <div style={{ fontSize: 11, fontWeight: 700, color: '#6E5410', flex: 'none' }}>GEBRUIKT</div>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  );
-                })()}
-              </div>
-            </div>
+              <div style={{ marginTop: 24 }}>{renderCreatief()}</div>
             )}
             </div>
           </div>
@@ -3243,10 +3304,7 @@ export default function DashboardClient({ briefs, readOnly = false }) {
           .tfa-dash-table .tfa-sel-col input { opacity: 0; transition: opacity .12s ease; }
           .tfa-dash-table:hover thead .tfa-sel-col input, .tfa-dash-table tr:hover .tfa-sel-col input, .tfa-dash-table .tfa-sel-col input:focus-visible, .tfa-dash-table .tfa-sel-col input:checked, .tfa-dash-table.tfa-has-sel .tfa-sel-col input { opacity: 1; }
         }
-        @media (min-width: 1000px) {
-          .tfa-dash-scroll { overflow: visible !important; }
-          .tfa-dash-card .tfa-dash-table thead th { position: sticky; top: 0; z-index: 2; }
-        }
+
         .tfa-btn-glow { transition: filter .12s ease; }
         .tfa-btn-glow:hover { filter: brightness(1.08); }
         /* Summary tiles ("To-do", "Geleverd", ...) act as click-to-filter
@@ -3257,7 +3315,8 @@ export default function DashboardClient({ briefs, readOnly = false }) {
         .tfa-stat-tile:hover { box-shadow: 0 0 0 1px rgba(230,200,88,.5), 0 4px 18px rgba(230,200,88,.4) !important; border-color: #E6C858 !important; }
         .tfa-brief-ws { left: 240px; }
         @media (max-width: 900px) { .tfa-brief-ws { left: 0; } }
-        .tfa-modal-tab[aria-selected="false"]:hover { background: #E9E6DA !important; }
+        .tfa-modal-tab[aria-selected="false"]:hover { color: #1D1D1D !important; }
+        .tfa-pick-row:hover { background: #F6F4EC; }
         .tfa-modal-tab:focus-visible, .tfa-stat-tile:focus-visible { outline: 2px solid #1D1D1D; outline-offset: 2px; }
         /* Sortable table headers — another spot that was clickable with no
            visual hint at all. */

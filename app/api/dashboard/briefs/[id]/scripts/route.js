@@ -7,6 +7,7 @@ import { describeProposal, describeProposals, describeScript } from '../../../..
 import { jobState } from '../../../../../../lib/scriptJobState';
 import { releasePlan, isSending, MAX_DRAFTS, MAX_SEND } from '../../../../../../lib/scriptProposals';
 import { sendScriptsReadyEmail } from '../../../../../../lib/email';
+import { wasReleasedBefore } from '../../../../../../components/statusIndicators';
 import { parseJsonArray } from '../../../../../../lib/jsonArray.js';
 
 // Producer-only — gated by middleware.js (isProtectedRoute matches
@@ -136,12 +137,13 @@ export async function POST(request, { params }) {
       const messages = { nothing_to_send: 'Zet minstens één voorstel op "versturen".', too_many_to_send: 'Je kunt maximaal ' + MAX_SEND + ' voorstellen versturen.' };
       return NextResponse.json({ error: plan.error, message: messages[plan.error] }, { status: 400 });
     }
+    const again = wasReleasedBefore(brief);
     const released = await releaseScripts(params.id);
     if (!released) {
       return NextResponse.json({ error: 'nothing_to_release', message: 'Er is nog geen script om vrij te geven.' }, { status: 400 });
     }
     const n = plan.send.length;
-    await logBriefEvent(params.id, { actor: 'tfa', type: 'released', text: 'Scripts vrijgegeven aan de klant (' + n + ' voorstel' + (n === 1 ? '' : 'len') + (plan.withheld.length ? ', ' + plan.withheld.length + ' niet verstuurd' : '') + ')', detail: describeProposals(plan.send) + (plan.withheld.length ? '\n\n=====\n\nNIET VERSTUURD\n\n' + describeProposals(plan.withheld) : '') });
+    await logBriefEvent(params.id, { actor: 'tfa', type: 'released', text: (again ? 'Scripts opnieuw vrijgegeven aan de klant (' : 'Scripts vrijgegeven aan de klant (') + n + ' voorstel' + (n === 1 ? '' : 'len') + (plan.withheld.length ? ', ' + plan.withheld.length + ' niet verstuurd' : '') + ')', detail: describeProposals(plan.send) + (plan.withheld.length ? '\n\n=====\n\nNIET VERSTUURD\n\n' + describeProposals(plan.withheld) : '') });
     let appUrl;
     try {
       appUrl = new URL(request.url).origin;
@@ -149,7 +151,7 @@ export async function POST(request, { params }) {
       appUrl = undefined;
     }
     try {
-      await sendScriptsReadyEmail(released, appUrl, { sent: plan.send.length, withheld: plan.withheld.length, dashboardUrl: appUrl ? appUrl + '/dashboard' : undefined });
+      await sendScriptsReadyEmail(released, appUrl, { sent: plan.send.length, withheld: plan.withheld.length, dashboardUrl: appUrl ? appUrl + '/dashboard' : undefined, updated: again });
     } catch (err) {
       console.error('[api/dashboard/briefs/:id/scripts] sendScriptsReadyEmail failed:', err && err.message);
     }

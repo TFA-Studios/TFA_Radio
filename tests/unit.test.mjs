@@ -449,3 +449,30 @@ import { reminderTargetOf, reminderState, lastReminderAt, REMINDER_COOLDOWN_MS }
     assert4.equal(t.ask, 'het script te bekijken');
   });
 }
+
+{
+  const test5 = (await import('node:test')).test;
+  const assert5 = (await import('node:assert/strict')).default;
+  const { nextStepOf, progressOf, wasReleasedBefore } = await import('../components/statusIndicators.js');
+  test5('next step: key, tab and who for every stage', () => {
+    assert5.equal(nextStepOf({}).key, 'waiting_brief');
+    assert5.equal(nextStepOf({ submittedAt: 'x' }).key, 'review_scripts');
+    assert5.equal(nextStepOf({ submittedAt: 'x' }).tab, 'script');
+    assert5.equal(nextStepOf({ submittedAt: 'x', scriptsReleasedAt: 'y' }).who, 'client');
+    assert5.equal(nextStepOf({ submittedAt: 'x', scriptsReleasedAt: 'y', finalizedAt: 'z', scriptAuditStatus: 'approved' }).key, 'start_production');
+    assert5.equal(nextStepOf({ submittedAt: 'x', scriptsReleasedAt: 'y', finalizedAt: 'z', scriptAuditStatus: 'approved', productionStatus: 'approved' }).key, 'deliver');
+    assert5.equal(nextStepOf({ deliveredAt: 'd' }).who, 'done');
+  });
+  test5('progress: done steps in order, first open step is "now"', () => {
+    const p = progressOf({ submittedAt: '2026-12-01T10:00:00Z', scriptsReleasedAt: '2026-12-01T12:00:00Z', scriptHistory: JSON.stringify([{ id: 'a', main: 'x' }, { id: 'b', main: 'y' }]) });
+    assert5.deepEqual(p.map((s) => s.state), ['done', 'done', 'now', 'todo', 'todo']);
+    assert5.equal(p[1].sub, '2 voorstellen');
+    assert5.equal(p[2].sub, 'Wacht op klant: scriptkeuze');
+    assert5.equal(progressOf({ submittedAt: 'x', scriptsReleasedAt: 'y', finalizedAt: 'z', reviewApprovedAt: 'r', deliveredAt: 'd' }).every((s) => s.state === 'done'), true);
+  });
+  test5('released before: reads the event log', () => {
+    assert5.equal(wasReleasedBefore({}), false);
+    assert5.equal(wasReleasedBefore({ eventLog: JSON.stringify([{ type: 'draft_edited' }]) }), false);
+    assert5.equal(wasReleasedBefore({ eventLog: JSON.stringify([{ type: 'released' }, { type: 'reopened' }]) }), true);
+  });
+}

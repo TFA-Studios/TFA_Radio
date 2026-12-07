@@ -5,6 +5,7 @@
 // the status column stays the producer's own to-do state. Pure functions so
 // they can be tested and reused (table, modal) without duplicating the rules.
 import { scriptCheckState } from './flowData.js';
+import { parseJsonArray } from '../lib/jsonArray.js';
 
 // tone: 'neutral' (nothing to do), 'ok' (done), 'attention' (needs TFA).
 // rank is used for sorting: higher = needs more attention / is further along.
@@ -29,28 +30,59 @@ export function productionIndicator(brief) {
   }
 }
 
-// The one "what happens next" line the dashboard table shows instead of the
-// separate Script and Production columns. `who` is 'us' when TFA has to act,
-// 'client' when we wait for the client, 'done' when nothing is left. Wording
-// for waiting states always starts with "Wacht op klant:". rank sorts the
-// briefs that need TFA first.
+// The one "what happens next" line the dashboard table and the brief header
+// show instead of separate Script and Production columns. `who` is 'us' when
+// TFA has to act, 'client' when we wait for the client, 'done' when nothing is
+// left. Wording for waiting states always starts with "Wacht op klant:".
+// `key` names the step, `tab` is the brief tab where it is handled, and rank
+// sorts the briefs that need TFA first.
 export function nextStepOf(brief) {
-  const done = { who: 'done', label: 'Geleverd', rank: 0 };
-  if (brief && brief.deliveredAt) return done;
-  if (!brief || !brief.submittedAt) return { who: 'client', label: 'Wacht op klant: brief', rank: 1 };
+  if (brief && brief.deliveredAt) return { who: 'done', key: 'delivered', tab: 'uitlevering', label: 'Geleverd', rank: 0 };
+  if (!brief || !brief.submittedAt) return { who: 'client', key: 'waiting_brief', tab: 'overzicht', label: 'Wacht op klant: brief', rank: 1 };
   const check = scriptCheckState(brief);
-  if (check === 'pending') return { who: 'us', label: 'Script controleren', rank: 7 };
-  if (check === 'nofit') return { who: 'us', label: 'Nieuw script maken', rank: 6 };
-  if (check === 'counter') return { who: 'client', label: 'Wacht op klant: tegenvoorstel', rank: 2 };
+  if (check === 'pending') return { who: 'us', key: 'check_script', tab: 'script', label: 'Script controleren', rank: 7 };
+  if (check === 'nofit') return { who: 'us', key: 'new_script', tab: 'script', label: 'Nieuw script maken', rank: 6 };
+  if (check === 'counter') return { who: 'client', key: 'waiting_counter', tab: 'script', label: 'Wacht op klant: tegenvoorstel', rank: 2 };
   if (!brief.finalizedAt) {
     return brief.scriptsReleasedAt
-      ? { who: 'client', label: 'Wacht op klant: scriptkeuze', rank: 2 }
-      : { who: 'us', label: 'Scripts nakijken', rank: 5 };
+      ? { who: 'client', key: 'waiting_script', tab: 'script', label: 'Wacht op klant: scriptkeuze', rank: 2 }
+      : { who: 'us', key: 'review_scripts', tab: 'script', label: 'Scripts nakijken', rank: 5 };
   }
   switch (brief.productionStatus) {
-    case 'approved': return { who: 'us', label: 'Leveren', rank: 8 };
-    case 'in_revision': return { who: 'us', label: 'Feedback verwerken', rank: 7 };
-    case 'awaiting_review': return { who: 'client', label: 'Wacht op klant: review', rank: 3 };
-    default: return { who: 'us', label: 'Productie starten', rank: 4 };
+    case 'approved': return { who: 'us', key: 'deliver', tab: 'uitlevering', label: 'Leveren', rank: 8 };
+    case 'in_revision': return { who: 'us', key: 'feedback', tab: 'productie', label: 'Feedback verwerken', rank: 7 };
+    case 'awaiting_review': return { who: 'client', key: 'waiting_review', tab: 'productie', label: 'Wacht op klant: review', rank: 3 };
+    default: return { who: 'us', key: 'start_production', tab: 'productie', label: 'Productie starten', rank: 4 };
   }
+}
+
+// True when the proposals were released to the client at least once before
+// (the event log keeps a "released" entry). Used to word a second release as an update.
+export function wasReleasedBefore(brief) {
+  return parseJsonArray(brief && brief.eventLog).some((e) => e && e.type === 'released');
+}
+
+// The progress list on the brief's Overzicht: one entry per milestone with its
+// state ('done' | 'now' | 'todo'), when it happened and a short sub line.
+export function progressOf(brief) {
+  const b = brief || {};
+  const next = nextStepOf(b);
+  const events = parseJsonArray(b.eventLog);
+  const sent = (() => { try { const h = parseJsonArray(b.scriptHistory); return h.length; } catch (e) { return 0; } })();
+  const rounds = parseJsonArray(b.reviewRounds).length;
+  const steps = [
+    { key: 'submitted', label: 'Brief verzonden', at: b.submittedAt || null, sub: b.agencyName ? 'Via ' + b.agencyName : '' },
+    { key: 'released', label: 'Scripts vrijgegeven', at: b.scriptsReleasedAt || null, sub: b.scriptsReleasedAt && sent ? sent + (sent === 1 ? ' voorstel' : ' voorstellen') : '' },
+    { key: 'confirmed', label: 'Klant bevestigde brief en script', at: b.finalizedAt || null, sub: b.finalizedAt && scriptCheckState(b) ? 'Met aanpassing, controleren' : '' },
+    { key: 'review', label: 'Productie en review', at: b.reviewApprovedAt || null, sub: rounds ? rounds + (rounds === 1 ? ' ronde' : ' rondes') : '' },
+    { key: 'delivered', label: 'Geleverd', at: b.deliveredAt || null, sub: '' },
+  ];
+  const chosen = events.filter((e) => e && e.type === 'script_chosen').slice(-1)[0];
+  if (chosen && !b.finalizedAt) steps[1].sub = (steps[1].sub ? steps[1].sub + ' · ' : '') + 'klant koos een voorstel';
+  let nowSet = false;
+  return steps.map((st) => {
+    if (st.at) return { ...st, state: 'done' };
+    if (!nowSet) { nowSet = true; return { ...st, state: next.who === 'done' ? 'todo' : 'now', sub: next.who === 'done' ? st.sub : next.label }; }
+    return { ...st, state: 'todo' };
+  });
 }
