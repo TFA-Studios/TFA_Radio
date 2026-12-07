@@ -29,8 +29,8 @@ const RANGES = [
   { key: '365d', label: 'Laatste jaar' },
   { key: 'all', label: 'Alles' },
 ];
-const PAGE_SIZE = 25;
-const DONE_PAGE = 25;
+const PAGE_SIZE = 10;
+const DONE_PAGE = 10;
 function fmtDay(iso) {
   const d = new Date(iso || '');
   if (isNaN(d.getTime())) return '';
@@ -1123,7 +1123,7 @@ function airDateCell(b, due) {
 
 export default function DashboardClient({ briefs, readOnly = false }) {
   const [rows, setRows] = useState(briefs);
-  const [range, setRange] = useState('30d');
+  const [range, setRange] = useState('all');
   const [sortField, setSortField] = useState('updatedAt');
   const [sortDir, setSortDir] = useState('desc');
   const [page, setPage] = useState(1);
