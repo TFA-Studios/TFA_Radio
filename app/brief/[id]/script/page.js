@@ -444,7 +444,7 @@ export default function ScriptPage({ params }) {
           </button>
         </div>
         <div style={{ marginTop: 12 }}>
-          <LengthMeter seconds={seconds} target={target} />
+          <LengthMeter seconds={seconds} target={target} words={words} />
         </div>
       </div>
 

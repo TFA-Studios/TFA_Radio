@@ -167,10 +167,10 @@ test('indicators: script and production stages are separate and consistent', asy
   assert.equal(productionIndicator({ productionStatus: 'in_revision' }).tone, 'attention');
   assert.equal(productionIndicator({ productionStatus: 'approved', deliveredAt: 'd' }).label, 'Geleverd');
 });
-test('lengthLevel: ok / check / long thresholds and edit blocking', async () => {
+test('lengthLevel: strict ok / long and edit blocking', async () => {
   const { lengthLevel, blocksEdit } = await import('../lib/lengthLevel.js');
   assert.equal(lengthLevel(20, 20), 'ok');
-  assert.equal(lengthLevel(23, 20), 'check');
+  assert.equal(lengthLevel(20.5, 20), 'long');
   assert.equal(lengthLevel(26, 20), 'long');
   assert.equal(blocksEdit(60, 62, 26, 20), true);
   assert.equal(blocksEdit(60, 58, 26, 20), false);
@@ -502,4 +502,16 @@ test('push categories are per device', () => {
   assert.equal(wantsCategory({ categories: 'check,other' }, 'other'), true);
   assert.equal(wantsCategory({ categories: 'check' }, 'other'), false);
   assert.equal(wantsCategory({ categories: '' }, 'check'), false);
+});
+
+import { targetWordCount as _twc, estimateSeconds as _est } from '../lib/spotLength.js';
+import { lengthLevel as _lvl, blocksEdit as _blocks } from '../lib/lengthLevel.js';
+
+test('spot length: 20 seconds holds 48 words, strictly', () => {
+  assert.equal(_twc(20), 48);
+  assert.equal(_twc(30), 72);
+  assert.equal(_lvl(_est(48), 20), 'ok');
+  assert.equal(_lvl(_est(49), 20), 'long');
+  assert.equal(_blocks(48, 49, _est(49), 20), true);   // adding to a too-long script is blocked
+  assert.equal(_blocks(52, 50, _est(50), 20), false);  // trimming is always allowed
 });

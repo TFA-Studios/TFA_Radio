@@ -5,10 +5,11 @@ import { useRouter } from 'next/navigation';
 import {
   variationsSummaryLabel, variationsCountOf, parseVariationScripts, parseReviewRounds as parseReviewRoundsOf,
   reviewOverIncludedCap, PRODUCTION_STATUS_LABELS, INCLUDED_REVISIONS, formatRoundLabel, formatDateTime, formatShortDateTime,
-  formatAirDate, deliveryDeadlineMeta, TONE_LABELS, finalTrackOf, agencyNameOf, agencyContactEmailOf,
+  formatAirDate, deliveryDeadlineMeta, estimateSeconds, wordCountOf, targetWordCount, TONE_LABELS, finalTrackOf, agencyNameOf, agencyContactEmailOf,
   parseVariationInfo, variationInfoLabelFull, safeWebsiteUrl, impressionsShort, audienceLabel, describeGenderSplit, scriptChangesOf, scriptCheckState,
 } from './flowData';
 import AutoTextarea from './AutoTextarea';
+import LengthMeter from './LengthMeter';
 import BriefingPanel, { ToneCard } from './BriefingPanel';
 import { EmailStatusPanel } from './ProofPanels';
 import { reminderState, agoLabel, daysSince, REMINDER_SHOW_AFTER_DAYS } from '../lib/reminders';
@@ -323,11 +324,43 @@ function HistoryPanel({ brief, cardStyle }) {
 
 // A labelled box in a script proposal: a clear title ("Hoofdspot", "Variatie 1")
 // and, for variations, what that variation is about, readable at a glance.
-function ScriptBlock({ title, subtitle, children }) {
+// True when the script the client currently has (main or any variation) is
+// longer than the booked spot allows.
+function scriptTooLong(b) {
+  const max = targetWordCount(parseInt(b.hoofdspotLength, 10) || 20);
+  const main = b.editedScript !== null && b.editedScript !== undefined ? b.editedScript : b.generatedScript || '';
+  if (wordCountOf((main || '').trim()) > max) return true;
+  return parseJsonArray(b.variationScripts).some((v) => wordCountOf((v || '').trim()) > max);
+}
+
+// Strict length flag for a script text against the booked spot length:
+// green "47/48 woorden" when it fits, red "52/48 woorden, te lang" when not.
+function LengthChip({ text, brief }) {
+  const target = parseInt(brief && brief.hoofdspotLength, 10) || 20;
+  const words = wordCountOf((text || '').trim());
+  if (!words) return null;
+  const max = targetWordCount(target);
+  const over = words > max;
+  return (
+    <span title={'Geschat ' + estimateSeconds(words).toFixed(1) + ' seconden van ' + target} style={{ fontSize: 12, fontWeight: 600, borderRadius: 6, padding: '3px 9px', lineHeight: 1.4, color: over ? '#8E2F20' : '#1D6B3F', background: over ? '#F6DDD7' : '#DDEFE3' }}>
+      {words}/{max} woorden · {estimateSeconds(words).toFixed(1)}″{over ? ' · te lang' : ''}
+    </span>
+  );
+}
+
+// The same live bar the client sees, for the producer while writing or editing.
+function StaffMeter({ text, brief }) {
+  const target = parseInt(brief && brief.hoofdspotLength, 10) || 20;
+  const words = wordCountOf((text || '').trim());
+  return <div style={{ marginTop: 8 }}><LengthMeter seconds={estimateSeconds(words)} target={target} words={words} staff /></div>;
+}
+
+function ScriptBlock({ title, subtitle, length, children }) {
   return (
     <div style={{ marginTop: 16 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 7 }}>
         <span style={{ fontSize: 14, fontWeight: 700, color: '#1D1D1D' }}>{title}</span>
+        {length}
         {subtitle && <span style={{ fontSize: 12.5, fontWeight: 500, color: '#383209', background: '#F3EEDB', borderRadius: 6, padding: '3px 9px', lineHeight: 1.4 }}>{subtitle}</span>}
       </div>
       {children}
@@ -588,6 +621,7 @@ function ScriptDraftsPanel({ brief, onUpdated, cardStyle }) {
             Script van het agentschap (of zelf geschreven)? Plak het hier, dan krijgt de klant dat als enig voorstel.
           </div>
           <AutoTextarea minHeight={150} style={taStyle} value={ownScript} onChange={(e) => setOwnScript(e.target.value)} placeholder="Plak hier het script" />
+              <StaffMeter text={ownScript} brief={brief} />
           {Array.from({ length: varCount }).map((_, i) => (
             <div key={i}>
               <div style={{ fontSize: 11, color: '#6B675D', margin: '8px 0 4px' }}>
@@ -681,20 +715,22 @@ function ScriptDraftsPanel({ brief, onUpdated, cardStyle }) {
               <button type="button" aria-label="Volgend voorstel" disabled={i === drafts.length - 1} onClick={() => setActive(i + 1)} style={arrowStyle(i === drafts.length - 1)}>›</button>
             </div>
 
-            <ScriptBlock title="Hoofdspot">
+            <ScriptBlock title="Hoofdspot" length={<LengthChip text={valueOf(d, 'main')} brief={brief} />}>
               {released
                 ? <div style={readBox}>{d.main}</div>
                 : <AutoTextarea minHeight={130} style={taStyle} value={valueOf(d, 'main')} onChange={(e) => setField(d, 'main', e.target.value)} onBlur={() => saveDraft(d)} />}
+              <StaffMeter text={valueOf(d, 'main')} brief={brief} />
             </ScriptBlock>
 
             {Array.from({ length: varCount }).map((_, vi) => {
               const text = variationsOf(d)[vi] || '';
               if (released && !text) return null;
               return (
-                <ScriptBlock key={vi} title={varCount > 1 ? 'Variatie ' + (vi + 1) : 'Variatie'} subtitle={variationInfoLabelFull(varInfos[vi])}>
+                <ScriptBlock key={vi} title={varCount > 1 ? 'Variatie ' + (vi + 1) : 'Variatie'} subtitle={variationInfoLabelFull(varInfos[vi])} length={<LengthChip text={text} brief={brief} />}>
                   {released
                     ? <div style={readBox}>{text}</div>
                     : <AutoTextarea minHeight={90} style={taStyle} value={text} onChange={(e) => setVariation(d, vi, e.target.value)} onBlur={() => saveDraft(d)} />}
+                  <StaffMeter text={text} brief={brief} />
                 </ScriptBlock>
               );
             })}
@@ -810,6 +846,7 @@ function ScriptDraftsPanel({ brief, onUpdated, cardStyle }) {
               {newMode === 'own' && (
                 <div style={{ marginTop: 12 }}>
                   <AutoTextarea minHeight={130} style={taStyle} value={newOwn} onChange={(e) => setNewOwn(e.target.value)} placeholder="Plak of schrijf hier het script (hoofdspot)" />
+                  <StaffMeter text={newOwn} brief={brief} />
                   {Array.from({ length: varCount }).map((_, vi) => (
                     <div key={vi}>
                       <div style={{ fontSize: 11.5, color: '#5C5850', margin: '8px 0 4px' }}>
@@ -1045,7 +1082,7 @@ function ScriptAuditPanel({ brief, cardStyle, onUpdated }) {
 
       {changes.main && (
         <div style={{ marginBottom: 10 }}>
-          <div style={{ fontSize: 13, fontWeight: 500, color: '#1D1D1D', marginBottom: 8 }}>Hoofdspot</div>
+          <div style={{ fontSize: 13, fontWeight: 500, color: '#1D1D1D', marginBottom: 8, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>Hoofdspot <LengthChip text={mainNow} brief={brief} /></div>
           <SentVsClient sent={generated} client={mainNow} />
         </div>
       )}
@@ -1057,7 +1094,7 @@ function ScriptAuditPanel({ brief, cardStyle, onUpdated }) {
         const changed = changes.variations.includes(vi);
         return (
           <div key={'v' + vi} style={{ marginBottom: 14 }}>
-            <div style={{ fontSize: 13, fontWeight: 500, color: '#1D1D1D', marginBottom: 2 }}>{variationsCountOf(brief) > 1 ? 'Variatie ' + (vi + 1) : 'Variatie'}</div>
+            <div style={{ fontSize: 13, fontWeight: 500, color: '#1D1D1D', marginBottom: 2, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>{variationsCountOf(brief) > 1 ? 'Variatie ' + (vi + 1) : 'Variatie'} <LengthChip text={cur || sentV} brief={brief} /></div>
             <div style={{ fontSize: 12.5, color: '#6B675D', marginBottom: 8 }}>{info ? 'Gewenst door de klant: ' + info : 'De klant gaf geen toelichting'}{changed ? '' : ' · niet aangepast'}</div>
             {changed && <SentVsClient sent={sentV} client={cur} />}
           </div>
@@ -1098,6 +1135,7 @@ function ScriptAuditPanel({ brief, cardStyle, onUpdated }) {
           <textarea value={note} onChange={(e) => setNote(e.target.value)} maxLength={1500} placeholder="Bijv. de zin over de prijs past niet in 20 seconden, daarom stellen we dit voor" style={{ width: '100%', minHeight: 60, fontSize: 13, lineHeight: 1.5, padding: '8px 10px', border: '1px solid #DAD6C8', borderRadius: 8, fontFamily: 'inherit', boxSizing: 'border-box' }} />
           <div style={{ fontSize: 12, color: '#5C5850', margin: '8px 0 4px' }}>Voorgestelde tekst (optioneel, de klant kan die met één klik overnemen)</div>
           <textarea value={counter} onChange={(e) => setCounter(e.target.value)} maxLength={4000} style={{ width: '100%', minHeight: 90, fontSize: 13, lineHeight: 1.55, padding: '8px 10px', border: '1px solid #DAD6C8', borderRadius: 8, fontFamily: 'inherit', boxSizing: 'border-box' }} />
+          <StaffMeter text={counter} brief={brief} />
           <div style={{ marginTop: 8 }}>
             <button
               type="button"
@@ -1830,7 +1868,7 @@ export default function DashboardClient({ briefs, readOnly = false }) {
   // to be checked. (Unseen is personal, see lib/seenState.js.)
   const attentionCount = useMemo(() => {
     if (readOnly) return 0;
-    const ids = new Set(reviewQueue.map((r) => r.id));
+    const ids = new Set(reviewQueue.map((r) => r.b.id));
     rows.forEach((b) => { if (!b.archivedAt && !b.isTest && isUnseenBrief(b)) ids.add(b.id); });
     return ids.size;
   }, [rows, reviewQueue, readOnly]);
@@ -2708,7 +2746,7 @@ export default function DashboardClient({ briefs, readOnly = false }) {
                   return (
                     <tr key={b.id} className="tfa-dash-row" tabIndex={0} onClick={() => handleOpenBrief(b)} onKeyDown={(e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) { e.preventDefault(); handleOpenBrief(b); } }} style={{ cursor: 'pointer', borderTop: '1px solid #F0EEE6' }}>
                       <td style={{ padding: '12px 16px', fontWeight: 500, color: b.companyName ? '#1D1D1D' : '#6B675D' }}>{b.companyName || 'Nog geen bedrijfsnaam'}</td>
-                      <td style={{ padding: '12px 16px', color: '#4A473F' }}>{reason}</td>
+                      <td style={{ padding: '12px 16px', color: '#4A473F' }}>{reason}{b.finalizedAt && scriptTooLong(b) && <span style={{ marginLeft: 8, fontSize: 11.5, fontWeight: 600, color: '#8E2F20', background: '#F6DDD7', borderRadius: 6, padding: '2px 7px' }}>Te lang</span>}</td>
                       <td style={{ padding: '12px 16px', color: days >= 3 ? '#C2513F' : '#4A473F', whiteSpace: 'nowrap' }}>{wait}</td>
                       <td style={{ padding: '12px 16px', color: b.assignedTo ? '#1D1D1D' : '#767167', whiteSpace: 'nowrap' }}>{b.assignedTo || '—'}</td>
                     </tr>

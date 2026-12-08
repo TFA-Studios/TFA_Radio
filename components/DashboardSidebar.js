@@ -109,7 +109,9 @@ export const DASHBOARD_SHELL_STYLES = `
      used to silently defeat this same media query, which left the mobile
      nav bar forced to a full 100vh tall, pushing every page's real content
      below the fold. */
-  .tfa-dash-sidebar { min-height: 100vh; }
+  /* Desktop: the sidebar stays put while the page scrolls, so the account /
+     logout footer is always at the bottom left of the window. */
+  .tfa-dash-sidebar { min-height: 100vh; position: sticky; top: 0; height: 100vh; align-self: flex-start; overflow-y: auto; box-sizing: border-box; }
   .tfa-nav-ic { flex: none; }
   /* Tablet (901-1100px): a narrow icon-only rail instead of the full 240px
      column. Labels stay in the DOM for screen readers (visually hidden) and
@@ -147,7 +149,7 @@ export const DASHBOARD_SHELL_STYLES = `
        stuck-tall box). !important is the one thing that beats an inline
        style, so it's required here, not optional cleanup. */
     .tfa-dash-sidebar {
-      flex: none !important; width: 100%; min-height: auto !important; padding: 14px 16px !important;
+      flex: none !important; width: 100%; min-height: auto !important; height: auto !important; position: static !important; align-self: auto !important; overflow: visible !important; padding: 14px 16px !important;
     }
     .tfa-dash-sidebar-brand { display: none; }
     /* One scrollable row instead of a three-line wrapped block. */

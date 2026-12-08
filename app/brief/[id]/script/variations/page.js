@@ -270,7 +270,7 @@ export default function ScriptVariationsPage({ params }) {
               )}
             </div>
             <div style={{ marginTop: 10 }}>
-              <LengthMeter seconds={varSeconds} target={target} />
+              <LengthMeter seconds={varSeconds} target={target} words={varWords} />
             </div>
             {!varUnchanged && (
               <div style={{ marginTop: 16, paddingTop: 16, borderTop: '1px solid #EAE7DE', display: 'flex', justifyContent: 'flex-end' }}>

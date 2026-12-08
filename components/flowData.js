@@ -344,13 +344,8 @@ export function deliveryDeadlineMeta(brief, status) {
   return { label, color: overdue ? '#C2513F' : '#1D1D1D', overdue };
 }
 
-export function estimateSeconds(words) {
-  return (words / 2.7) * 1.05;
-}
-export function wordCountOf(text) {
-  const t = (text || '').trim();
-  return t ? t.split(/\s+/).length : 0;
-}
+// Length maths lives in lib/spotLength.js (one source of truth).
+export { estimateSeconds, wordCountOf, targetWordCount } from '../lib/spotLength.js';
 
 // What the client changed in the scripts after TFA's proposals: the main
 // script (editedScript differs from the proposal) and/or variation texts that
