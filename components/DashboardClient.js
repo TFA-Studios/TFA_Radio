@@ -14,7 +14,7 @@ import { reminderState, agoLabel, REMINDER_SHOW_AFTER_DAYS } from '../lib/remind
 import Indicator from './Indicator';
 import { scriptIndicator, productionIndicator, nextStepOf, progressOf, wasReleasedBefore } from './statusIndicators';
 import { profileOfBrief, answersOfBrief } from '../lib/formProfile';
-import { diffWords, hasDiff, DiffPreview } from './textDiff';
+import { diffWords, hasDiff, DiffPreview, DiffText } from './textDiff';
 import { SCRIPT_SOURCE_META } from '../lib/reports';
 import { jobState } from '../lib/scriptJobState';
 import { MAX_DRAFTS, MAX_SEND, isSending } from '../lib/scriptProposals.js';
@@ -226,7 +226,7 @@ function Field({ label, children, empty }) {
 // The one look for script text everywhere in the dashboard: readable width,
 // generous line height, a calm highlight box. The script is the content;
 // everything around it is quieter.
-const SCRIPT_BOX = { background: '#FBF9EC', border: '1px solid #EAE3C4', borderRadius: 10, padding: '14px 16px', fontSize: 14.5, lineHeight: 1.7, whiteSpace: 'pre-wrap', color: '#1D1D1D', maxWidth: '72ch' };
+const SCRIPT_BOX = { background: '#F8F6EF', border: '1px solid #ECE9DF', borderRadius: 10, padding: '14px 16px', fontSize: 14.5, lineHeight: 1.7, whiteSpace: 'pre-wrap', color: '#1D1D1D', maxWidth: '72ch' };
 const META_TEXT = { fontSize: 12, color: '#6B675D', lineHeight: 1.5 };
 
 // Copies a script to the clipboard (for pasting into the voice-over brief).
@@ -249,7 +249,7 @@ function CopyButton({ text }) {
 // the script texts behind a toggle so the list itself stays calm.
 // Side padding that keeps the brief workspace content at most ~1100px wide, centred.
 const PAGE_GUTTER = 'max(clamp(16px, 4vw, 28px), calc((100% - 1100px) / 2))';
-const navBtnStyle = (off) => ({ border: '1px solid #D2CFC8', background: '#fff', borderRadius: 8, padding: '6px 12px', fontSize: 12.5, fontWeight: 600, cursor: off ? 'default' : 'pointer', opacity: off ? 0.4 : 1 });
+const navBtnStyle = (off) => ({ border: 0, background: 'transparent', borderRadius: 8, padding: '6px 10px', fontSize: 13, fontWeight: 500, color: '#4A473F', cursor: off ? 'default' : 'pointer', opacity: off ? 0.35 : 1 });
 
 function HistoryPanel({ brief, cardStyle }) {
   let events = [];
@@ -258,12 +258,25 @@ function HistoryPanel({ brief, cardStyle }) {
     if (Array.isArray(parsed)) events = parsed.slice().reverse();
   } catch (e) {}
   const [openAll, setOpenAll] = useState(false);
+  const [filter, setFilter] = useState('all');
+  const shown = filter === 'all' ? events : events.filter((e) => (filter === 'klant' ? e.actor === 'klant' : e.actor !== 'klant'));
+  // What we sent, as one text, to compare with what the client made of it.
+  const sentText = brief.generatedScript ? describeScriptText(brief.generatedScript, draftVariationsOfBrief(brief)) : '';
+  const COMPARE = ['client_edit', 'script_approved', 'script_changed_after_confirm', 'counter_accepted'];
   const ACTOR = { klant: { label: 'Klant', color: '#6B4FA0' }, tfa: { label: 'TFA', color: '#6E5410' }, systeem: { label: 'Systeem', color: '#6B675D' } };
   return (
     <div style={cardStyle}>
       <ModalSectionTitle>Historie</ModalSectionTitle>
       <div style={{ fontSize: 12, color: '#5C5850', lineHeight: 1.5, marginBottom: 12 }}>
         Wat er met deze brief is gebeurd: wat de klant koos en aanpaste, en wat wij deden. Alleen zichtbaar voor TFA.
+      </div>
+      <div role="group" aria-label="Filter" style={{ display: 'flex', gap: 6, marginBottom: 10, flexWrap: 'wrap' }}>
+        {[['all', 'Alles'], ['tfa', 'Van ons'], ['klant', 'Van de klant']].map(([k, l]) => (
+          <button key={k} type="button" aria-pressed={filter === k} onClick={() => setFilter(k)}
+            style={{ border: '1px solid ' + (filter === k ? '#1D1D1D' : '#ECE9DF'), background: filter === k ? '#1D1D1D' : '#FFFFFF', color: filter === k ? '#FFFFFF' : '#4A473F', borderRadius: 999, padding: '4px 12px', fontSize: 12.5, cursor: 'pointer' }}>
+            {l}
+          </button>
+        ))}
       </div>
       {events.some((e) => e.detail) && (
         <button type="button" onClick={() => setOpenAll((o) => !o)} style={{ marginBottom: 8, border: '1px solid #D8D4C8', background: '#fff', borderRadius: 8, padding: '6px 12px', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>
@@ -272,7 +285,7 @@ function HistoryPanel({ brief, cardStyle }) {
       )}
       {events.length === 0 && <div style={{ fontSize: 13, color: '#6B675D' }}>Nog niets vastgelegd. Alles vanaf nu komt hier te staan.</div>}
       <div style={{ display: 'flex', flexDirection: 'column' }}>
-        {events.map((e) => {
+        {shown.map((e) => {
           const a = ACTOR[e.actor] || ACTOR.systeem;
           return (
             <div key={e.id} style={{ display: 'flex', gap: 12, padding: '9px 0', borderTop: '1px solid #F0EEE6' }}>
@@ -284,8 +297,12 @@ function HistoryPanel({ brief, cardStyle }) {
                 </div>
                 {e.detail && (
                   <details style={{ marginTop: 4 }} open={openAll}>
-                    <summary style={{ cursor: 'pointer', fontSize: 11.5, color: '#6B675D' }}>Toon volledige tekst</summary>
-                    <div style={{ marginTop: 6, background: '#FBF9EC', border: '1px solid #EAE3C4', borderRadius: 8, padding: '8px 10px', fontSize: 12.5, lineHeight: 1.55, whiteSpace: 'pre-wrap' }}>{e.detail}</div>
+                    <summary style={{ cursor: 'pointer', fontSize: 11.5, color: '#6B675D' }}>{sentText && COMPARE.includes(e.type) ? 'Vergelijk met wat wij stuurden' : 'Toon volledige tekst'}</summary>
+                    {sentText && COMPARE.includes(e.type) ? (
+                      <div style={{ marginTop: 8 }}><SentVsClient sent={sentText} client={e.detail} /></div>
+                    ) : (
+                      <div style={{ marginTop: 6, background: '#FFFFFF', border: '1px solid #ECE9DF', borderRadius: 8, padding: '8px 10px', fontSize: 12.5, lineHeight: 1.55, whiteSpace: 'pre-wrap' }}>{e.detail}</div>
+                    )}
                   </details>
                 )}
               </div>
@@ -583,7 +600,7 @@ function ScriptDraftsPanel({ brief, onUpdated, cardStyle }) {
         </div>
       )}
       {running && (
-        <div style={{ marginBottom: 12, background: '#FFFFFF', border: '1px solid #E6C858', borderRadius: 10, padding: '10px 12px', fontSize: 12.5, color: '#383209', lineHeight: 1.5 }}>
+        <div style={{ marginBottom: 12, background: '#FFFFFF', border: '1px solid #ECE9DF', borderRadius: 10, padding: '10px 12px', fontSize: 12.5, color: '#383209', lineHeight: 1.5 }}>
           <b>{job.kind === 'regenerate' || job.kind === 'initial' ? 'De scriptvoorstellen worden geschreven' : job.kind === 'combine' ? 'Er wordt een gecombineerd voorstel geschreven' : 'Er wordt een voorstel geschreven'}</b>
           {' '}op de achtergrond; dit kan tot een minuut duren. Je kunt gewoon verder werken of een andere brief openen: het verschijnt hier vanzelf.
         </div>
@@ -676,7 +693,7 @@ function ScriptDraftsPanel({ brief, onUpdated, cardStyle }) {
             })}
 
             {released && rec && d.reason && (
-              <div style={{ marginTop: 14, fontSize: 13, color: '#383209', background: '#FBF9EC', border: '1px solid #EAE3C4', borderRadius: 8, padding: '10px 12px' }}>
+              <div style={{ marginTop: 14, fontSize: 13, color: '#383209', background: '#FBF9EC', border: '1px solid #ECE9DF', borderRadius: 8, padding: '10px 12px' }}>
                 <b>Reden van onze aanbeveling:</b> {d.reason}
               </div>
             )}
@@ -684,7 +701,7 @@ function ScriptDraftsPanel({ brief, onUpdated, cardStyle }) {
             {!released && (
               <>
                 {drafts.length > 1 && (
-                  <div style={{ marginTop: 16, background: '#FBF9EC', border: '1px solid #EAE3C4', borderRadius: 10, padding: '12px 14px' }}>
+                  <div style={{ marginTop: 16, background: '#FBF9EC', border: '1px solid #ECE9DF', borderRadius: 10, padding: '12px 14px' }}>
                     <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13.5, fontWeight: 600, cursor: 'pointer' }}>
                       <input type="checkbox" checked={rec} onChange={(e) => toggleRec(d, e.target.checked)} />
                       Hier neigen wij naar <span style={{ fontWeight: 400, color: '#6B675D' }}>(aanbeveling, optioneel)</span>
@@ -920,6 +937,63 @@ function ScriptTagsPanel({ brief, cardStyle, onUpdated }) {
   );
 }
 
+// What we sent next to what the client made of it, in one view. Used for the
+// script check and in Historie. "Naast elkaar" is the default; the other
+// tabs show one side only or the merged changes.
+function describeScriptText(main, variations) {
+  const parts = ['Hoofdspot:\n' + String(main || '').trim()];
+  (variations || []).forEach((v, i, all) => {
+    if (String(v || '').trim()) parts.push((all.length > 1 ? 'Variatie ' + (i + 1) : 'Variatie') + ':\n' + String(v).trim());
+  });
+  return parts.join('\n\n');
+}
+
+function draftVariationsOfBrief(brief) {
+  const entry = parseJsonArray(brief.scriptHistory).find((h) => h && h.createdAt === brief.scriptGeneratedAt);
+  if (!entry) return [];
+  if (Array.isArray(entry.variations) && entry.variations.length) return entry.variations.map((v) => String(v || ''));
+  return entry.variation ? [String(entry.variation)] : [];
+}
+
+function SentVsClient({ sent, client, sentLabel = 'Wat wij stuurden', clientLabel = 'Wat de klant maakte' }) {
+  const [view, setView] = useState('side');
+  const tokens = diffWords(sent || '', client || '');
+  const same = !hasDiff(tokens);
+  const VIEWS = [['side', 'Naast elkaar'], ['diff', 'Wijzigingen'], ['sent', 'Verstuurd'], ['client', 'Van klant']];
+  const box = { background: '#FFFFFF', border: '1px solid #ECE9DF', borderRadius: 10, padding: '12px 14px', fontSize: 14, lineHeight: 1.65, whiteSpace: 'pre-wrap', minWidth: 0 };
+  const head = { fontSize: 11.5, fontWeight: 500, color: '#6B675D', textTransform: 'uppercase', letterSpacing: '.05em', marginBottom: 6 };
+  const removed = { textDecoration: 'line-through', color: '#B06156', background: 'rgba(194,81,63,.08)' };
+  const added = { background: 'rgba(230,200,88,.4)', color: '#1D1D1D', fontWeight: 600, borderRadius: 3 };
+  return (
+    <div>
+      <div role="tablist" aria-label="Weergave" style={{ display: 'inline-flex', gap: 2, padding: 2, background: '#F1EFE7', borderRadius: 8, marginBottom: 10, flexWrap: 'wrap' }}>
+        {VIEWS.map(([k, l]) => (
+          <button key={k} type="button" role="tab" aria-selected={view === k} onClick={() => setView(k)}
+            style={{ border: 0, borderRadius: 6, padding: '5px 11px', fontSize: 12.5, cursor: 'pointer', background: view === k ? '#FFFFFF' : 'transparent', color: view === k ? '#1D1D1D' : '#5C5850', fontWeight: view === k ? 500 : 400, boxShadow: view === k ? '0 1px 2px rgba(29,29,29,.08)' : 'none' }}>
+            {l}
+          </button>
+        ))}
+      </div>
+      {same && <div style={{ fontSize: 12.5, color: '#6B675D', marginBottom: 8 }}>Geen verschil met wat wij stuurden.</div>}
+      {view === 'side' && (
+        <div className="tfa-sidebyside" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 14, alignItems: 'start' }}>
+          <div>
+            <div style={head}>{sentLabel}</div>
+            <div style={box}>{tokens.filter((t) => t.type !== 'added').map((t, i) => (t.type === 'removed' ? <span key={i} style={removed}>{t.text}</span> : <span key={i}>{t.text}</span>))}</div>
+          </div>
+          <div>
+            <div style={head}>{clientLabel}</div>
+            <div style={box}>{tokens.filter((t) => t.type !== 'removed').map((t, i) => (t.type === 'added' ? <span key={i} style={added}>{t.text}</span> : <span key={i}>{t.text}</span>))}</div>
+          </div>
+        </div>
+      )}
+      {view === 'diff' && <div style={box}><DiffText tokens={tokens} /></div>}
+      {view === 'sent' && <><div style={head}>{sentLabel}</div><div style={box}>{sent}</div></>}
+      {view === 'client' && <><div style={head}>{clientLabel}</div><div style={box}>{client}</div></>}
+    </div>
+  );
+}
+
 function ScriptAuditPanel({ brief, cardStyle, onUpdated }) {
   const changes = scriptChangesOf(brief);
   const status = brief.scriptAuditStatus || '';
@@ -945,7 +1019,6 @@ function ScriptAuditPanel({ brief, cardStyle, onUpdated }) {
   }
 
   const generated = brief.generatedScript || '';
-  const mainTokens = diffWords(generated, mainNow);
   const pill = status === 'approved'
     ? { t: 'Akkoord', tone: 'ok', icon: 'check' }
     : status === 'counter'
@@ -954,7 +1027,7 @@ function ScriptAuditPanel({ brief, cardStyle, onUpdated }) {
   const btn = { border: '1px solid #D8D4C8', background: '#fff', borderRadius: 8, padding: '8px 14px', fontSize: 12.5, fontWeight: 600, cursor: 'pointer' };
 
   const body = (
-    <div style={{ ...cardStyle, border: '1.5px solid ' + (status === 'approved' ? '#EEECE3' : '#E6C858') }}>
+    <div style={{ ...cardStyle, border: '1px solid #ECE9DF', boxShadow: 'none', borderRadius: 12, padding: '20px 22px' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 6 }}>
         <div style={{ fontSize: 13, fontWeight: 700 }}>Scriptcontrole</div>
         <Indicator tone={pill.tone} icon={pill.icon} label={pill.t} />
@@ -965,18 +1038,24 @@ function ScriptAuditPanel({ brief, cardStyle, onUpdated }) {
 
       {changes.main && (
         <div style={{ marginBottom: 10 }}>
-          <div style={{ fontSize: 11, fontWeight: 600, color: '#5C5850', textTransform: 'uppercase', letterSpacing: '.03em' }}>Aanpassing in de hoofdspot (t.o.v. ons voorstel)</div>
-          <div style={{ fontSize: 14, lineHeight: 1.6, marginTop: 5 }}><DiffPreview tokens={mainTokens} /></div>
+          <div style={{ fontSize: 13, fontWeight: 500, color: '#1D1D1D', marginBottom: 8 }}>Hoofdspot</div>
+          <SentVsClient sent={generated} client={mainNow} />
         </div>
       )}
-      {changes.variations.length > 0 && !changes.main && (
-        <div style={{ fontSize: 12.5, color: '#5C5850', marginBottom: 10 }}>
-          De klant heeft {changes.variations.length === 1 ? 'variatie ' + (changes.variations[0] + 1) : 'meerdere variaties'} aangepast; zie hieronder bij het script wat er verschilt.
-        </div>
-      )}
+      {changes.variations.map((vi) => {
+        const drafts = draftVariationsOfBrief(brief);
+        const sentV = drafts[vi] !== undefined && drafts[vi] !== '' ? drafts[vi] : generated;
+        const cur = parseJsonArray(brief.variationScripts)[vi] || '';
+        return (
+          <div key={'v' + vi} style={{ marginBottom: 10 }}>
+            <div style={{ fontSize: 13, fontWeight: 500, color: '#1D1D1D', marginBottom: 8 }}>{variationsCountOf(brief) > 1 ? 'Variatie ' + (vi + 1) : 'Variatie'}</div>
+            <SentVsClient sent={sentV} client={cur} />
+          </div>
+        );
+      })}
 
       {brief.scriptAuditReply && status === 'pending' && (
-        <div style={{ margin: '0 0 10px', background: '#FBF9EC', border: '1px solid #EAE3C4', borderRadius: 8, padding: '9px 12px', fontSize: 13, lineHeight: 1.5, whiteSpace: 'pre-wrap' }}>
+        <div style={{ margin: '0 0 10px', background: '#FBF9EC', border: '1px solid #ECE9DF', borderRadius: 8, padding: '9px 12px', fontSize: 13, lineHeight: 1.5, whiteSpace: 'pre-wrap' }}>
           <b>Reactie van de klant op ons voorstel:</b> {brief.scriptAuditReply}
         </div>
       )}
@@ -1075,7 +1154,7 @@ function FeedbackStack({ feedback }) {
             <div
               style={{
                 fontSize: 11, color: '#6B675D', fontStyle: 'italic', padding: '5px 8px', borderRadius: 5, background: '#FCFBF7',
-                boxShadow: '0 2px 0 -1px #EAE3C4, 0 4px 0 -2px #F3F1EA',
+                boxShadow: '0 2px 0 -1px #ECE9DF, 0 4px 0 -2px #F3F1EA',
               }}
             >
               + {older.length} eerdere reactie{older.length === 1 ? '' : 's'} · hover om te bekijken
@@ -1953,8 +2032,8 @@ export default function DashboardClient({ briefs, readOnly = false }) {
     const used = finalTrackOf(selected);
     const dash = <span style={{ color: '#767167' }} aria-label="Nog niet gekozen" role="img">—</span>;
     return (
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 20, alignItems: 'start' }}>
-        <div style={refCardStyle}>
+      <div style={refCardStyle}>
+        <div>
           <ModalSectionTitle>Stem</ModalSectionTitle>
           {selected.selectedVoiceLabel ? (
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -1963,7 +2042,7 @@ export default function DashboardClient({ briefs, readOnly = false }) {
             </div>
           ) : dash}
         </div>
-        <div style={refCardStyle}>
+        <div style={{ marginTop: 22, paddingTop: 22, borderTop: '1px solid #ECE9DF' }}>
           <ModalSectionTitle>Muziek</ModalSectionTitle>
           {!tracks.length ? dash : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
@@ -2550,15 +2629,15 @@ export default function DashboardClient({ briefs, readOnly = false }) {
             style={{ background: '#F6F4EC', width: '100%', height: '100%', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}
           >
             <div style={{ padding: '14px ' + PAGE_GUTTER + ' 0', flex: 'none' }}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 14 }}>
-                <button type="button" onClick={closeBrief} className="tfa-ws-btn" style={{ border: '1px solid #D2CFC8', background: '#FFFFFF', borderRadius: 8, padding: '7px 14px', fontSize: 13, fontWeight: 600, cursor: 'pointer', color: '#1D1D1D', whiteSpace: 'nowrap' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 20 }}>
+                <button type="button" onClick={closeBrief} className="tfa-ws-btn tfa-ghost" style={{ border: 0, background: 'transparent', borderRadius: 8, padding: '6px 10px', margin: '0 -10px', fontSize: 13, fontWeight: 500, cursor: 'pointer', color: '#4A473F', whiteSpace: 'nowrap' }}>
                   ← <span className="tfa-hide-sm">Terug naar </span>dashboard
                 </button>
                 {briefNav.index >= 0 && briefNav.total > 1 && (
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, color: '#5C5850' }}>
-                    <button type="button" aria-label="Vorige klant" disabled={!briefNav.prev} onClick={() => briefNav.prev && handleOpenBrief(briefNav.prev)} title={briefNav.prev ? briefNav.prev.companyName || 'Vorige' : ''} style={navBtnStyle(!briefNav.prev)}>‹<span className="tfa-hide-sm"> Vorige</span></button>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 12.5, color: '#767167', marginRight: -10 }}>
+                    <button type="button" className="tfa-ghost" aria-label="Vorige klant" disabled={!briefNav.prev} onClick={() => briefNav.prev && handleOpenBrief(briefNav.prev)} title={briefNav.prev ? briefNav.prev.companyName || 'Vorige' : ''} style={navBtnStyle(!briefNav.prev)}>‹<span className="tfa-hide-sm"> Vorige</span></button>
                     <span style={{ whiteSpace: 'nowrap' }}>{briefNav.index + 1} van {briefNav.total}</span>
-                    <button type="button" aria-label="Volgende klant" disabled={!briefNav.next} onClick={() => briefNav.next && handleOpenBrief(briefNav.next)} title={briefNav.next ? briefNav.next.companyName || 'Volgende' : ''} style={navBtnStyle(!briefNav.next)}><span className="tfa-hide-sm">Volgende </span>›</button>
+                    <button type="button" className="tfa-ghost" aria-label="Volgende klant" disabled={!briefNav.next} onClick={() => briefNav.next && handleOpenBrief(briefNav.next)} title={briefNav.next ? briefNav.next.companyName || 'Volgende' : ''} style={navBtnStyle(!briefNav.next)}><span className="tfa-hide-sm">Volgende </span>›</button>
                   </div>
                 )}
               </div>
@@ -2575,19 +2654,20 @@ export default function DashboardClient({ briefs, readOnly = false }) {
                   if (rem.canSend) primary = { label: rem.lastAt ? 'Herinner opnieuw' : 'Herinner klant', onClick: () => handleRemind(selected), busy: remindBusy, title: 'Vraagt de klant om ' + rem.target.ask + '. Gaat naar ' + selected.contactEmail + '.' };
                   else if (rem.tooSoon) primary = { label: 'Herinnerd ' + agoLabel(rem.lastAt), disabled: true, title: 'Er is al een herinnering verstuurd.' };
                   else primary = { label: 'Herinner klant', disabled: true, title: !rem.hasEmail ? 'Er is geen e-mailadres bekend.' : '' };
-                } else if (next && next.who === 'us' && modalTab !== next.tab) {
-                  const labels = { review_scripts: 'Naar scripts', check_script: 'Script controleren', new_script: 'Naar scripts', start_production: 'Naar productie', feedback: 'Feedback bekijken', deliver: 'Naar uitlevering' };
-                  primary = { label: labels[next.key] || 'Openen', onClick: () => goTab(next.tab) };
                 }
                 const dotColor = !next ? null : next.who === 'us' ? '#D4AE2E' : next.who === 'done' ? '#1D7A46' : '#B8B4A6';
                 return (
-                  <div className="tfa-ws-title-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 16, flexWrap: 'wrap' }}>
+                  <div className="tfa-ws-title-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
                     <div className="tfa-ws-title" style={{ minWidth: 0 }}>
                       <h2 style={{ fontSize: 26, fontWeight: 600, letterSpacing: '-.01em', margin: 0, lineHeight: 1.2 }}>{selected.companyName || 'Nog geen bedrijfsnaam'}</h2>
                       {next && (
                         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8, flexWrap: 'wrap', fontSize: 14, color: '#4A473F' }}>
                           <span aria-hidden="true" style={{ width: 7, height: 7, borderRadius: '50%', background: dotColor, flex: 'none' }} />
-                          <span>{next.label}</span>
+                          {next.who === 'us' && modalTab !== next.tab ? (
+                            <button type="button" className="tfa-nextlink" onClick={() => goTab(next.tab)} style={{ border: 0, background: 'none', padding: 0, font: 'inherit', color: '#1D1D1D', cursor: 'pointer', textDecoration: 'underline', textDecorationColor: '#CFCBBE', textUnderlineOffset: 3 }}>{next.label} →</button>
+                          ) : (
+                            <span>{next.label}</span>
+                          )}
                           {next.who === 'client' && rem && rem.target && (
                             <span style={{ fontSize: 12.5, color: '#767167' }}>
                               {rem.waitingDays >= 1 ? rem.waitingDays + ' d' : ''}
@@ -2597,7 +2677,7 @@ export default function DashboardClient({ briefs, readOnly = false }) {
                         </div>
                       )}
                     </div>
-                    <div className="tfa-ws-controls" style={{ display: 'flex', alignItems: 'center', gap: 8, flex: 'none' }}>
+                    <div className="tfa-ws-controls" style={{ display: 'flex', alignItems: 'center', gap: 6, flex: 'none', marginRight: -10 }}>
                       {primary && (
                         <button
                           type="button"
@@ -2619,7 +2699,7 @@ export default function DashboardClient({ briefs, readOnly = false }) {
                             aria-label="Meer acties"
                             disabled={archiveBusy}
                             onClick={() => setBriefMenuOpen((o) => !o)}
-                            style={{ border: '1px solid #ECE9DF', background: '#FFFFFF', borderRadius: 8, padding: '6px 12px', fontSize: 14, fontWeight: 700, cursor: 'pointer', color: '#5C5850', lineHeight: 1.2 }}
+                            className="tfa-ghost" style={{ border: 0, background: 'transparent', borderRadius: 8, padding: '6px 10px', fontSize: 16, fontWeight: 700, cursor: 'pointer', color: '#5C5850', lineHeight: 1.2 }}
                           >
                             ⋯
                           </button>
@@ -2697,7 +2777,7 @@ export default function DashboardClient({ briefs, readOnly = false }) {
               {(() => {
                 const rounds = parseReviewRoundsOf(selected);
                 const overCap = rounds.length > INCLUDED_REVISIONS;
-                const statusLabel = PRODUCTION_STATUS_LABELS[selected.productionStatus || ''] || selected.productionStatus;
+                const statusLabel = selected.productionStatus === 'awaiting_review' ? 'Wacht op klant: review' : (PRODUCTION_STATUS_LABELS[selected.productionStatus || ''] || selected.productionStatus);
                 return (
                   <>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
@@ -2715,7 +2795,7 @@ export default function DashboardClient({ briefs, readOnly = false }) {
                     {rounds.length > 0 && (
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 14 }}>
                         {rounds.slice().reverse().map((r) => (
-                          <div key={r.id} style={{ background: '#FFFFFF', border: '1px solid #EAE3C4', borderRadius: 8, padding: '8px 10px' }}>
+                          <div key={r.id} style={{ background: '#FFFFFF', border: '1px solid #ECE9DF', borderRadius: 8, padding: '8px 10px' }}>
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
                               <span style={{ fontSize: 12.5, fontWeight: 600, color: '#1D1D1D' }}>
                                 {formatRoundLabel(r)}
@@ -2905,7 +2985,7 @@ export default function DashboardClient({ briefs, readOnly = false }) {
                             {st.label}
                           </span>
                           <span style={{ fontSize: 12, color: '#767167', lineHeight: 1.4 }}>
-                            {st.state === 'done' ? formatShortDateTime(st.at) : ''}{st.sub ? (st.state === 'done' ? ' · ' : '') + st.sub : ''}
+                            {st.state === 'done' ? formatShortDateTime(st.at) : ''}{st.sub && st.state !== 'now' ? (st.state === 'done' ? ' · ' : '') + st.sub : ''}
                           </span>
                         </li>
                       );
@@ -3054,7 +3134,7 @@ export default function DashboardClient({ briefs, readOnly = false }) {
                   </div>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxHeight: 180, overflowY: 'auto', marginBottom: 10 }}>
                     {parseInternalNotes(selected).slice().reverse().map((n) => (
-                      <div key={n.id} style={{ background: '#FFFFFF', border: '1px solid #EAE3C4', borderRadius: 8, padding: '8px 10px' }}>
+                      <div key={n.id} style={{ background: '#FFFFFF', border: '1px solid #ECE9DF', borderRadius: 8, padding: '8px 10px' }}>
                         {editingNoteId === n.id ? (
                           <div>
                             <textarea
@@ -3196,7 +3276,7 @@ export default function DashboardClient({ briefs, readOnly = false }) {
                   isFinal && !finalState ? 'Akkoord van de klant op ' + formatShortDateTime(selected.finalizedAt) : '',
                 ].filter(Boolean);
                 return (
-                  <div style={{ ...refCardStyle, ...(isFinal && !finalState ? { border: '1.5px solid #E6C858' } : null) }}>
+                  <div style={refCardStyle}>
                     <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10, marginBottom: 12 }}>
                       <div>
                         <div style={{ fontSize: 14, fontWeight: 700, color: '#1D1D1D' }}>{title}</div>
@@ -3317,6 +3397,9 @@ export default function DashboardClient({ briefs, readOnly = false }) {
         @media (max-width: 900px) { .tfa-brief-ws { left: 0; } }
         .tfa-modal-tab[aria-selected="false"]:hover { color: #1D1D1D !important; }
         .tfa-pick-row:hover { background: #F6F4EC; }
+        .tfa-ghost:hover:not(:disabled) { background: #ECE9DF !important; }
+        .tfa-ghost:focus-visible, .tfa-nextlink:focus-visible { outline: 2px solid #1D1D1D; outline-offset: 2px; }
+        .tfa-nextlink:hover { text-decoration-color: #1D1D1D !important; }
         .tfa-modal-tab:focus-visible, .tfa-stat-tile:focus-visible { outline: 2px solid #1D1D1D; outline-offset: 2px; }
         /* Sortable table headers — another spot that was clickable with no
            visual hint at all. */

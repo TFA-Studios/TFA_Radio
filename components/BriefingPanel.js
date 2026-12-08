@@ -8,13 +8,14 @@ import { briefAnswerSections } from '../lib/briefAnswers.js';
 import { TONE_LABELS, parseTones } from './flowData';
 import { ProofSnapshotsPanel } from './ProofPanels';
 
-const card = { background: '#FFFFFF', border: '1px solid #E3E0D5', borderRadius: 12, padding: '14px 16px', boxShadow: '0 1px 6px rgba(29,29,29,.05)' };
+const card = { background: '#FFFFFF', border: '1px solid #ECE9DF', borderRadius: 12, padding: '20px 22px' };
+const LABEL = { fontSize: 12, fontWeight: 500, color: '#6B675D', textTransform: 'uppercase', letterSpacing: '.06em' };
 
 function Section({ title, children }) {
   return (
     <section style={card}>
-      <h3 style={{ fontSize: 13, fontWeight: 700, color: '#1D1D1D', margin: '0 0 10px' }}>{title}</h3>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '10px 16px' }}>{children}</div>
+      <h3 style={{ ...LABEL, margin: '0 0 14px' }}>{String(title).replace(/^Stap \d+\s*·\s*/, '')}</h3>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '14px 20px' }}>{children}</div>
     </section>
   );
 }
@@ -38,9 +39,9 @@ function Answer({ label, value, wide, href }) {
 export function ToneCard({ brief, compact }) {
   const tones = parseTones(brief);
   return (
-    <section style={{ background: '#FBF9EC', border: '1.5px solid #EAE3C4', borderLeft: '4px solid #E6C858', borderRadius: '4px 12px 12px 4px', padding: compact ? '10px 14px' : '14px 16px' }}>
-      <div style={{ fontSize: 12, fontWeight: 600, color: '#5C5850' }}>Gewenste toon van de commercial (gekozen door de klant)</div>
-      <div style={{ fontSize: compact ? 15 : 20, fontWeight: 700, marginTop: 4, color: tones.length ? '#1D1D1D' : '#6B675D' }}>
+    <section style={{ background: '#FFFFFF', border: '1px solid #ECE9DF', borderRadius: 12, padding: compact ? '14px 18px' : '20px 22px' }}>
+      <div style={LABEL}>Gewenste toon</div>
+      <div style={{ fontSize: compact ? 15 : 20, fontWeight: 500, marginTop: 6, color: tones.length ? '#1D1D1D' : '#6B675D' }}>
         {tones.length ? tones.map((t) => TONE_LABELS[t]).join(' · ') : 'De klant koos geen toon'}
       </div>
       {!compact && brief.extraNote && (
@@ -55,7 +56,7 @@ const withoutTone = (sections) => sections.filter((s) => !/klinken/.test(s.title
 
 export default function BriefingPanel({ brief, showProof }) {
   return (
-    <div style={{ marginTop: 16, display: 'flex', flexDirection: 'column', gap: 12 }}>
+    <div style={{ marginTop: 24, display: 'flex', flexDirection: 'column', gap: 20 }}>
       {!brief.submittedAt && (
         <div style={{ fontSize: 12.5, color: '#5C5850' }}>De klant heeft de brief nog niet verstuurd; hieronder staat wat er tot nu toe is ingevuld.</div>
       )}
