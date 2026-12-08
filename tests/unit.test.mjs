@@ -507,11 +507,11 @@ test('push categories are per device', () => {
 import { targetWordCount as _twc, estimateSeconds as _est } from '../lib/spotLength.js';
 import { lengthLevel as _lvl, blocksEdit as _blocks } from '../lib/lengthLevel.js';
 
-test('spot length: 20 seconds holds 48 words, strictly', () => {
-  assert.equal(_twc(20), 48);
-  assert.equal(_twc(30), 72);
-  assert.equal(_lvl(_est(48), 20), 'ok');
-  assert.equal(_lvl(_est(49), 20), 'long');
-  assert.equal(_blocks(48, 49, _est(49), 20), true);   // adding to a too-long script is blocked
+test('spot length: 20 seconds holds 46 words, strictly', () => {
+  assert.equal(_twc(20), 46);
+  assert.equal(_twc(30), 69);
+  assert.equal(_lvl(_est(46), 20), 'ok');
+  assert.equal(_lvl(_est(47), 20), 'long');
+  assert.equal(_blocks(46, 47, _est(47), 20), true);   // adding to a too-long script is blocked
   assert.equal(_blocks(52, 50, _est(50), 20), false);  // trimming is always allowed
 });

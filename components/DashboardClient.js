@@ -367,12 +367,21 @@ function GaugeBox({ text, brief, children }) {
   const over = words > max;
   const pct = Math.min(words / max, 1.25) / 1.25 * 100;
   return (
-    <div style={{ display: 'flex', gap: 8, alignItems: 'stretch' }}>
-      <div style={{ flex: 1, minWidth: 0 }}>{children}</div>
-      <div title={words + '/' + max + ' woorden · ' + estimateSeconds(words).toFixed(1) + '″ van ' + target + '″'} aria-label={words + ' van ' + max + ' woorden'}
-        style={{ flex: 'none', width: 5, borderRadius: 3, background: over ? '#F3D9D3' : '#E7E4D8', position: 'relative', overflow: 'hidden' }}>
-        <div style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: pct + '%', background: over ? '#C2513F' : '#A9C9B4', borderRadius: 3, transition: 'height .15s ease' }} />
-        <div aria-hidden="true" style={{ position: 'absolute', left: 0, right: 0, bottom: (100 / 1.25) + '%', height: 1.5, background: '#1D1D1D', opacity: 0.45 }} />
+    <div style={{ position: 'relative' }}>
+      {/* The "too long" tag sits in the top right corner, right above the gauge it belongs to, so it never pushes the title or the variation description around. */}
+      {over && (
+        <span title={'Geschat ' + estimateSeconds(words).toFixed(1) + ' seconden van ' + target} style={{ position: 'absolute', right: 0, top: -27, fontSize: 12, fontWeight: 600, borderRadius: 6, padding: '2px 8px', lineHeight: 1.4, color: '#8E2F20', background: '#F6DDD7', whiteSpace: 'nowrap' }}>
+          {words - max} {words - max === 1 ? 'woord' : 'woorden'} te lang
+        </span>
+      )}
+      <div style={{ display: 'flex', gap: 8, alignItems: 'stretch' }}>
+        {/* column flex: the box fills the full height, no stray baseline gap below it, so the gauge lines up with its top and bottom edge */}
+        <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>{children}</div>
+        <div title={words + '/' + max + ' woorden · ' + estimateSeconds(words).toFixed(1) + '″ van ' + target + '″'} aria-label={words + ' van ' + max + ' woorden'}
+          style={{ flex: 'none', width: 5, borderRadius: 3, background: over ? '#F3D9D3' : '#E7E4D8', position: 'relative', overflow: 'hidden' }}>
+          <div style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: pct + '%', background: over ? '#C2513F' : '#A9C9B4', borderRadius: 3, transition: 'height .15s ease' }} />
+          <div aria-hidden="true" style={{ position: 'absolute', left: 0, right: 0, bottom: (100 / 1.25) + '%', height: 1.5, background: '#1D1D1D', opacity: 0.45 }} />
+        </div>
       </div>
     </div>
   );
@@ -738,7 +747,7 @@ function ScriptDraftsPanel({ brief, onUpdated, cardStyle }) {
               <button type="button" aria-label="Volgend voorstel" disabled={i === drafts.length - 1} onClick={() => setActive(i + 1)} style={arrowStyle(i === drafts.length - 1)}>›</button>
             </div>
 
-            <ScriptBlock title="Hoofdspot" length={<LengthChip text={valueOf(d, 'main')} brief={brief} />}>
+            <ScriptBlock title="Hoofdspot">
               <GaugeBox text={valueOf(d, 'main')} brief={brief}>
                 {released
                   ? <div style={readBox}>{d.main}</div>
@@ -750,7 +759,7 @@ function ScriptDraftsPanel({ brief, onUpdated, cardStyle }) {
               const text = variationsOf(d)[vi] || '';
               if (released && !text) return null;
               return (
-                <ScriptBlock key={vi} title={varCount > 1 ? 'Variatie ' + (vi + 1) : 'Variatie'} subtitle={variationInfoLabelFull(varInfos[vi])} length={<LengthChip text={text} brief={brief} />}>
+                <ScriptBlock key={vi} title={varCount > 1 ? 'Variatie ' + (vi + 1) : 'Variatie'} subtitle={variationInfoLabelFull(varInfos[vi])}>
                   <GaugeBox text={text} brief={brief}>
                     {released
                       ? <div style={readBox}>{text}</div>
@@ -1107,7 +1116,7 @@ function ScriptAuditPanel({ brief, cardStyle, onUpdated }) {
 
       {changes.main && (
         <div style={{ marginBottom: 10 }}>
-          <div style={{ fontSize: 13, fontWeight: 500, color: '#1D1D1D', marginBottom: 8, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>Hoofdspot <LengthChip text={mainNow} brief={brief} /></div>
+          <div style={{ fontSize: 13, fontWeight: 500, color: '#1D1D1D', marginBottom: 8, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>Hoofdspot <span style={{ marginLeft: 'auto' }}><LengthChip text={mainNow} brief={brief} /></span></div>
           <SentVsClient sent={generated} client={mainNow} />
         </div>
       )}
@@ -1119,7 +1128,7 @@ function ScriptAuditPanel({ brief, cardStyle, onUpdated }) {
         const changed = changes.variations.includes(vi);
         return (
           <div key={'v' + vi} style={{ marginBottom: 14 }}>
-            <div style={{ fontSize: 13, fontWeight: 500, color: '#1D1D1D', marginBottom: 2, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>{variationsCountOf(brief) > 1 ? 'Variatie ' + (vi + 1) : 'Variatie'} <LengthChip text={cur || sentV} brief={brief} /></div>
+            <div style={{ fontSize: 13, fontWeight: 500, color: '#1D1D1D', marginBottom: 2, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>{variationsCountOf(brief) > 1 ? 'Variatie ' + (vi + 1) : 'Variatie'} <span style={{ marginLeft: 'auto' }}><LengthChip text={cur || sentV} brief={brief} /></span></div>
             <div style={{ fontSize: 12.5, color: '#6B675D', marginBottom: 8 }}>{info ? 'Gewenst door de klant: ' + info : 'De klant gaf geen toelichting'}{changed ? '' : ' · niet aangepast'}</div>
             {changed && <SentVsClient sent={sentV} client={cur} />}
           </div>
