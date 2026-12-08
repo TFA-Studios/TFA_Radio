@@ -9,7 +9,6 @@ import {
   parseVariationInfo, variationInfoLabelFull, safeWebsiteUrl, impressionsShort, audienceLabel, describeGenderSplit, scriptChangesOf, scriptCheckState,
 } from './flowData';
 import AutoTextarea from './AutoTextarea';
-import LengthMeter from './LengthMeter';
 import BriefingPanel, { ToneCard } from './BriefingPanel';
 import { EmailStatusPanel } from './ProofPanels';
 import { reminderState, agoLabel, daysSince, REMINDER_SHOW_AFTER_DAYS } from '../lib/reminders';
@@ -333,26 +332,50 @@ function scriptTooLong(b) {
   return parseJsonArray(b.variationScripts).some((v) => wordCountOf((v || '').trim()) > max);
 }
 
-// Strict length flag for a script text against the booked spot length:
-// green "47/48 woorden" when it fits, red "52/48 woorden, te lang" when not.
+// Quiet length hint: nothing at all while the script fits. Only when it is
+// over the booked spot length does a small red note appear.
 function LengthChip({ text, brief }) {
   const target = parseInt(brief && brief.hoofdspotLength, 10) || 20;
   const words = wordCountOf((text || '').trim());
-  if (!words) return null;
   const max = targetWordCount(target);
-  const over = words > max;
+  if (words <= max) return null;
   return (
-    <span title={'Geschat ' + estimateSeconds(words).toFixed(1) + ' seconden van ' + target} style={{ fontSize: 12, fontWeight: 600, borderRadius: 6, padding: '3px 9px', lineHeight: 1.4, color: over ? '#8E2F20' : '#1D6B3F', background: over ? '#F6DDD7' : '#DDEFE3' }}>
-      {words}/{max} woorden · {estimateSeconds(words).toFixed(1)}″{over ? ' · te lang' : ''}
+    <span title={'Geschat ' + estimateSeconds(words).toFixed(1) + ' seconden van ' + target} style={{ fontSize: 12, fontWeight: 600, borderRadius: 6, padding: '2px 8px', lineHeight: 1.4, color: '#8E2F20', background: '#F6DDD7' }}>
+      {words - max} {words - max === 1 ? 'woord' : 'woorden'} te lang
     </span>
   );
 }
 
-// The same live bar the client sees, for the producer while writing or editing.
+// Live length hint for the producer, deliberately quiet: no bar and no tags
+// while the script fits. (The slim gauge next to each script box shows the
+// length at a glance; this adds one red line only when it is too long.)
 function StaffMeter({ text, brief }) {
   const target = parseInt(brief && brief.hoofdspotLength, 10) || 20;
   const words = wordCountOf((text || '').trim());
-  return <div style={{ marginTop: 8 }}><LengthMeter seconds={estimateSeconds(words)} target={target} words={words} staff /></div>;
+  const max = targetWordCount(target);
+  if (words <= max) return null;
+  return <div role="status" style={{ marginTop: 6, fontSize: 12.5, fontWeight: 500, color: '#B03A2A' }}>⚠ {words - max} {words - max === 1 ? 'woord' : 'woorden'} te veel voor {target} seconden ({estimateSeconds(words).toFixed(1)}″). Kort in voordat je dit vrijgeeft.</div>;
+}
+
+// A slim vertical gauge on the right edge of a script box: it fills as the
+// script gets longer, a tick marks the limit, and it turns red when over.
+// Hover for the exact words and seconds.
+function GaugeBox({ text, brief, children }) {
+  const target = parseInt(brief && brief.hoofdspotLength, 10) || 20;
+  const words = wordCountOf((text || '').trim());
+  const max = targetWordCount(target);
+  const over = words > max;
+  const pct = Math.min(words / max, 1.25) / 1.25 * 100;
+  return (
+    <div style={{ display: 'flex', gap: 8, alignItems: 'stretch' }}>
+      <div style={{ flex: 1, minWidth: 0 }}>{children}</div>
+      <div title={words + '/' + max + ' woorden · ' + estimateSeconds(words).toFixed(1) + '″ van ' + target + '″'} aria-label={words + ' van ' + max + ' woorden'}
+        style={{ flex: 'none', width: 5, borderRadius: 3, background: over ? '#F3D9D3' : '#E7E4D8', position: 'relative', overflow: 'hidden' }}>
+        <div style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: pct + '%', background: over ? '#C2513F' : '#A9C9B4', borderRadius: 3, transition: 'height .15s ease' }} />
+        <div aria-hidden="true" style={{ position: 'absolute', left: 0, right: 0, bottom: (100 / 1.25) + '%', height: 1.5, background: '#1D1D1D', opacity: 0.45 }} />
+      </div>
+    </div>
+  );
 }
 
 function ScriptBlock({ title, subtitle, length, children }) {
@@ -716,10 +739,11 @@ function ScriptDraftsPanel({ brief, onUpdated, cardStyle }) {
             </div>
 
             <ScriptBlock title="Hoofdspot" length={<LengthChip text={valueOf(d, 'main')} brief={brief} />}>
-              {released
-                ? <div style={readBox}>{d.main}</div>
-                : <AutoTextarea minHeight={130} style={taStyle} value={valueOf(d, 'main')} onChange={(e) => setField(d, 'main', e.target.value)} onBlur={() => saveDraft(d)} />}
-              <StaffMeter text={valueOf(d, 'main')} brief={brief} />
+              <GaugeBox text={valueOf(d, 'main')} brief={brief}>
+                {released
+                  ? <div style={readBox}>{d.main}</div>
+                  : <AutoTextarea minHeight={130} style={taStyle} value={valueOf(d, 'main')} onChange={(e) => setField(d, 'main', e.target.value)} onBlur={() => saveDraft(d)} />}
+              </GaugeBox>
             </ScriptBlock>
 
             {Array.from({ length: varCount }).map((_, vi) => {
@@ -727,10 +751,11 @@ function ScriptDraftsPanel({ brief, onUpdated, cardStyle }) {
               if (released && !text) return null;
               return (
                 <ScriptBlock key={vi} title={varCount > 1 ? 'Variatie ' + (vi + 1) : 'Variatie'} subtitle={variationInfoLabelFull(varInfos[vi])} length={<LengthChip text={text} brief={brief} />}>
-                  {released
-                    ? <div style={readBox}>{text}</div>
-                    : <AutoTextarea minHeight={90} style={taStyle} value={text} onChange={(e) => setVariation(d, vi, e.target.value)} onBlur={() => saveDraft(d)} />}
-                  <StaffMeter text={text} brief={brief} />
+                  <GaugeBox text={text} brief={brief}>
+                    {released
+                      ? <div style={readBox}>{text}</div>
+                      : <AutoTextarea minHeight={90} style={taStyle} value={text} onChange={(e) => setVariation(d, vi, e.target.value)} onBlur={() => saveDraft(d)} />}
+                  </GaugeBox>
                 </ScriptBlock>
               );
             })}
