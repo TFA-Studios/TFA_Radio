@@ -126,6 +126,15 @@ export const DASHBOARD_SHELL_STYLES = `
     .tfa-nav-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
     .tfa-nav-badge { position: absolute; top: 2px; right: 2px; margin-left: 0 !important; padding: 0 5px !important; font-size: 10px !important; }
   }
+  /* Icon rail: a square, centred tile per item. The gold edge bar of the wide
+     sidebar is dropped here (it ran into the icon), and the count badge sits
+     on the tile's corner instead of on top of the icon. */
+  @media (min-width: 901px) and (max-width: 1100px) {
+    .tfa-dash-navlink { width: 44px; height: 44px; padding: 0 !important; margin: 0 auto; align-items: center; }
+    .tfa-dash-navlink--active { box-shadow: inset 0 0 0 1px rgba(230,200,88,.45) !important; background: rgba(230,200,88,.18) !important; }
+    .tfa-dash-navlink--active:hover { box-shadow: inset 0 0 0 1px rgba(230,200,88,.7) !important; }
+    .tfa-nav-badge { top: -4px; right: -4px; }
+  }
   @media (max-width: 900px) {
     .tfa-dash-shell { flex-direction: column; }
     /* !important on both flex and min-height here, not just padding: the

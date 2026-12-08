@@ -23,11 +23,11 @@ import { isUnseenBrief } from '../lib/briefState.js';
 import { AUTO_ARCHIVE_DAYS } from '../lib/autoArchive.js';
 
 const RANGES = [
+  { key: 'all', label: 'Alles' },
   { key: '7d', label: 'Laatste week' },
   { key: '30d', label: 'Laatste maand' },
   { key: '182d', label: 'Laatste 6 maanden' },
   { key: '365d', label: 'Laatste jaar' },
-  { key: 'all', label: 'Alles' },
 ];
 const PAGE_SIZE = 10;
 const DONE_PAGE = 10;
@@ -211,9 +211,9 @@ function StatusSelect({ brief, onChange, compact, disabled }) {
 
 // One look for "label above value" everywhere on the brief page: a quiet small
 // label, and a darker, heavier value, so the two never blur together.
-const FIELD_LABEL = { fontSize: 12, fontWeight: 400, color: '#767167', letterSpacing: '.01em' };
-const FIELD_VALUE = { fontSize: 14.5, fontWeight: 500, color: '#1D1D1D', lineHeight: 1.45 };
-const FIELD_VALUE_EMPTY = { fontSize: 14.5, fontWeight: 400, color: '#8A8678', lineHeight: 1.45 };
+const FIELD_LABEL = { fontSize: 12.5, fontWeight: 400, color: '#767167', letterSpacing: '.01em' };
+const FIELD_VALUE = { fontSize: 15, fontWeight: 500, color: '#1D1D1D', lineHeight: 1.45 };
+const FIELD_VALUE_EMPTY = { fontSize: 15, fontWeight: 400, color: '#8A8678', lineHeight: 1.45 };
 
 function Field({ label, children, empty }) {
   return (
@@ -232,7 +232,7 @@ function Field({ label, children, empty }) {
 // The one look for script text everywhere in the dashboard: readable width,
 // generous line height, a calm highlight box. The script is the content;
 // everything around it is quieter.
-const SCRIPT_BOX = { background: '#F8F6EF', border: '1px solid #ECE9DF', borderRadius: 10, padding: '14px 16px', fontSize: 14.5, lineHeight: 1.7, whiteSpace: 'pre-wrap', color: '#1D1D1D', maxWidth: '72ch' };
+const SCRIPT_BOX = { background: '#F8F6EF', border: '1px solid #ECE9DF', borderRadius: 10, padding: '14px 16px', fontSize: 15, lineHeight: 1.7, whiteSpace: 'pre-wrap', color: '#1D1D1D', maxWidth: '72ch' };
 const META_TEXT = { fontSize: 12, color: '#6B675D', lineHeight: 1.5 };
 
 // Copies a script to the clipboard (for pasting into the voice-over brief).
@@ -254,7 +254,7 @@ function CopyButton({ text }) {
 // The full history of a brief, newest first: who did what and when, with
 // the script texts behind a toggle so the list itself stays calm.
 // Side padding that keeps the brief workspace content at most ~1100px wide, centred.
-const PAGE_GUTTER = 'max(clamp(16px, 4vw, 28px), calc((100% - 1100px) / 2))';
+const PAGE_GUTTER = 'max(clamp(16px, 4vw, 28px), calc((100% - 1240px) / 2))';
 const navBtnStyle = (off) => ({ border: 0, background: 'transparent', borderRadius: 8, padding: '6px 10px', fontSize: 13, fontWeight: 500, color: '#4A473F', cursor: off ? 'default' : 'pointer', opacity: off ? 0.35 : 1 });
 
 function HistoryPanel({ brief, cardStyle }) {
@@ -1393,6 +1393,41 @@ export default function DashboardClient({ briefs, readOnly = false }) {
   // at a time, so opening a brief reads as a focused view instead of a wall
   // of cards to scroll past.
   const [modalTab, setModalTab] = useState('overzicht');
+  // Preview of the client's voice and music in the Productie tab. The library
+  // is fetched once, the first time that tab is opened; one clip plays at a time.
+  const [mediaPool, setMediaPool] = useState(null); // { voices, tracks }
+  const [playing, setPlaying] = useState({ id: '', progress: 0 });
+  const audioRef = useRef(null);
+  function stopAudio() {
+    if (audioRef.current) { audioRef.current.pause(); audioRef.current = null; }
+    setPlaying({ id: '', progress: 0 });
+  }
+  function togglePlay(id, url) {
+    if (!url) return;
+    if (audioRef.current && playing.id === id) { stopAudio(); return; }
+    stopAudio();
+    const a = new Audio(url);
+    a.addEventListener('timeupdate', () => { if (a.duration) setPlaying({ id, progress: a.currentTime / a.duration }); });
+    a.addEventListener('ended', () => { audioRef.current = null; setPlaying({ id: '', progress: 0 }); });
+    a.addEventListener('error', () => { audioRef.current = null; setPlaying({ id: '', progress: 0 }); });
+    audioRef.current = a;
+    setPlaying({ id, progress: 0 });
+    a.play().catch(() => { audioRef.current = null; setPlaying({ id: '', progress: 0 }); });
+  }
+  useEffect(() => {
+    if (!selected || (modalTab !== 'productie' && modalTab !== 'creatief') || mediaPool) return;
+    let cancelled = false;
+    Promise.all([fetch('/api/library/voices'), fetch('/api/library/tracks')])
+      .then(async ([v, t]) => {
+        const [voices, tracks] = await Promise.all([v.json(), t.json()]);
+        if (!cancelled) setMediaPool({ voices: Array.isArray(voices) ? voices : [], tracks: Array.isArray(tracks) ? tracks : [] });
+      })
+      .catch(() => { if (!cancelled) setMediaPool({ voices: [], tracks: [] }); });
+    return () => { cancelled = true; };
+  }, [selected, modalTab, mediaPool]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Stop playing when you leave the tab or open another client.
+  useEffect(() => { stopAudio(); }, [modalTab, selected && selected.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => { if (audioRef.current) audioRef.current.pause(); }, []);
   const [briefMenuOpen, setBriefMenuOpen] = useState(false);
   // The modal's scrollable content area (see the fixed-height dialog
   // restructure below) — scrolled back to the top on every tab switch so a
@@ -2039,47 +2074,89 @@ export default function DashboardClient({ briefs, readOnly = false }) {
   function renderCreatief() {
     const tracks = parseSelectedTracks(selected);
     const used = finalTrackOf(selected);
+    const multi = tracks.length > 1;
     const dash = <span style={{ color: '#767167' }} aria-label="Nog niet gekozen" role="img">—</span>;
+    const voiceMatch = mediaPool && selected.selectedVoiceId ? mediaPool.voices.find((v) => v.id === selected.selectedVoiceId) : null;
+    const trackUrl = (t) => {
+      const m = mediaPool ? mediaPool.tracks.find((x) => x.id === t.id) : null;
+      return (m && m.audioUrl) || t.audioUrl || '';
+    };
+    const PlayBtn = ({ id, url }) => {
+      const on = playing.id === id;
+      return (
+        <button
+          type="button"
+          onClick={() => togglePlay(id, url)}
+          disabled={!url}
+          aria-label={on ? 'Pauzeer voorbeeld' : 'Speel voorbeeld af'}
+          title={url ? (on ? 'Pauzeer' : 'Beluister') : (mediaPool ? 'Geen audio beschikbaar' : 'Laden…')}
+          style={{ width: 32, height: 32, borderRadius: '50%', border: '1px solid #D8D4C8', background: on ? '#1D1D1D' : '#FFFFFF', color: on ? '#FFFFFF' : '#1D1D1D', cursor: url ? 'pointer' : 'not-allowed', opacity: url ? 1 : 0.4, flex: 'none', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: 0 }}
+        >
+          {on ? (
+            <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true"><rect x="2" y="1.5" width="3" height="9" rx="1" /><rect x="7" y="1.5" width="3" height="9" rx="1" /></svg>
+          ) : (
+            <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true"><path d="M3 1.8v8.4a.5.5 0 0 0 .76.43l6.7-4.2a.5.5 0 0 0 0-.86l-6.7-4.2A.5.5 0 0 0 3 1.8z" /></svg>
+          )}
+        </button>
+      );
+    };
+    const Progress = ({ id }) => (playing.id === id ? (
+      <div aria-hidden="true" style={{ height: 3, borderRadius: 3, background: '#ECE9DF', marginTop: 6, overflow: 'hidden' }}>
+        <div style={{ height: '100%', width: Math.round(playing.progress * 100) + '%', background: '#D4AE2E' }} />
+      </div>
+    ) : null);
     return (
       <div style={refCardStyle}>
         <div>
           <ModalSectionTitle>Stem</ModalSectionTitle>
           {selected.selectedVoiceLabel ? (
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <span style={FIELD_VALUE}>{selected.selectedVoiceLabel}</span>
-              {!readOnly && <CopyButton text={selected.selectedVoiceLabel} />}
+            <div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                {voiceMatch && voiceMatch.audioUrl && <PlayBtn id="voice" url={voiceMatch.audioUrl} />}
+                <span style={FIELD_VALUE}>{selected.selectedVoiceLabel}</span>
+                {!readOnly && <CopyButton text={selected.selectedVoiceLabel} />}
+              </div>
+              <div style={{ marginLeft: voiceMatch && voiceMatch.audioUrl ? 44 : 0, maxWidth: 360 }}><Progress id="voice" /></div>
             </div>
           ) : dash}
         </div>
         <div style={{ marginTop: 22, paddingTop: 22, borderTop: '1px solid #ECE9DF' }}>
           <ModalSectionTitle>Muziek</ModalSectionTitle>
           {!tracks.length ? dash : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-              {tracks.length > 1 && !readOnly && (
-                <div style={{ ...META_TEXT, marginBottom: 6 }}>
-                  {used ? 'Klik een andere track aan als die uiteindelijk is gebruikt.' : 'Nog niet vastgelegd welke track is gebruikt. Klik er één aan.'}
+            <div style={{ display: 'flex', flexDirection: 'column' }}>
+              {multi && !readOnly && (
+                <div style={{ ...META_TEXT, marginBottom: 8 }}>
+                  Beluister de tracks en druk op Gebruikt bij de track die uiteindelijk is gebruikt.
                 </div>
               )}
               {tracks.map((t, i) => {
-                const isUsed = tracks.length === 1 || (used && used.id === t.id);
-                const pick = tracks.length > 1 && !readOnly;
+                const isUsed = !multi || (used && used.id === t.id);
+                const dim = multi && !!used && !isUsed;
+                const url = trackUrl(t);
                 return (
                   <div
                     key={t.id || i}
-                    role={pick ? 'button' : undefined}
-                    tabIndex={pick ? 0 : undefined}
-                    onClick={pick ? () => handleMetaChange(selected.id, { usedTrackId: t.id }) : undefined}
-                    onKeyDown={pick ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleMetaChange(selected.id, { usedTrackId: t.id }); } } : undefined}
-                    className={pick ? 'tfa-pick-row' : undefined}
-                    style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 10px', margin: '0 -10px', borderRadius: 8, cursor: pick ? 'pointer' : 'default' }}
+                    style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 0', borderTop: i ? '1px solid #F0EEE6' : 'none' }}
                   >
-                    <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: '50%', flex: 'none', background: isUsed ? '#D4AE2E' : '#D9D5C7' }} />
-                    <div style={{ minWidth: 0, flex: 1 }}>
+                    <PlayBtn id={'t:' + (t.id || i)} url={url} />
+                    <div style={{ minWidth: 0, flex: 1, opacity: dim ? 0.5 : 1, transition: 'opacity .15s' }}>
                       <div style={FIELD_VALUE}>{t.title || 'Onbekende track'}{t.artist ? ` (${t.artist})` : ''}</div>
                       <div style={META_TEXT}>{t.playlistName || 'categorie onbekend'}</div>
+                      <Progress id={'t:' + (t.id || i)} />
                     </div>
-                    {tracks.length > 1 && isUsed && <span style={{ ...META_TEXT, color: '#6E5410', fontWeight: 500 }}>Gebruikt</span>}
-                    {isUsed && !readOnly && <span onClick={(e) => e.stopPropagation()}><CopyButton text={trackText(t)} /></span>}
+                    {multi && !readOnly && (
+                      <button
+                        type="button"
+                        aria-pressed={!!isUsed}
+                        onClick={() => handleMetaChange(selected.id, { usedTrackId: isUsed ? '' : t.id })}
+                        title={isUsed ? 'Klik om dit weer los te laten' : 'Markeer als gebruikte track'}
+                        style={{ border: '1px solid ' + (isUsed ? '#D4AE2E' : '#D8D4C8'), background: isUsed ? '#E6C858' : '#FFFFFF', color: '#1D1D1D', borderRadius: 8, padding: '6px 12px', fontSize: 13, fontWeight: 500, cursor: 'pointer', flex: 'none', whiteSpace: 'nowrap' }}
+                      >
+                        {isUsed ? 'Gebruikt ✓' : 'Gebruikt'}
+                      </button>
+                    )}
+                    {multi && readOnly && isUsed && <span style={{ ...META_TEXT, fontWeight: 500 }}>Gebruikt</span>}
+                    {isUsed && !readOnly && <CopyButton text={trackText(t)} />}
                   </div>
                 );
               })}
@@ -2174,6 +2251,7 @@ export default function DashboardClient({ briefs, readOnly = false }) {
         ))}
         {!readOnly && (
           <>
+            <span aria-hidden="true" style={{ width: 1, height: 22, background: '#D8D4C8', margin: '0 6px' }} />
             {!showTests && (
               <button
                 type="button"
@@ -2413,7 +2491,7 @@ export default function DashboardClient({ briefs, readOnly = false }) {
       )}
 
       <div className="tfa-dash-card" style={{ background: '#FFFFFF', borderRadius: 12, border: '1px solid #E8E5DA', overflow: 'clip' }}>
-        <div className="tfa-dash-scroll" style={{ overflowX: 'auto' }}>
+        <div className="tfa-dash-scroll" style={{ overflowX: 'auto', overscrollBehaviorX: 'contain' }}>
           <table className={'tfa-dash-table' + (checkedIds.size > 0 ? ' tfa-has-sel' : '')} style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13, minWidth: 820 }}>
             <thead>
               <tr style={{ textAlign: 'left' }}>
@@ -2499,7 +2577,7 @@ export default function DashboardClient({ briefs, readOnly = false }) {
               Nieuw geleverde briefs verschijnen hier.
             </div>
           ) : (
-            <div style={{ background: '#FFFFFF', border: '1px solid #E8E5DA', borderRadius: 12, overflowX: 'auto' }}>
+            <div style={{ background: '#FFFFFF', border: '1px solid #E8E5DA', borderRadius: 12, overflowX: 'auto', overscrollBehaviorX: 'contain' }}>
               <table className="tfa-dash-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
                 <thead>
                   <tr style={{ textAlign: 'left' }}>
@@ -2650,31 +2728,34 @@ export default function DashboardClient({ briefs, readOnly = false }) {
                   else if (rem.tooSoon) primary = { label: 'Herinnerd ' + agoLabel(rem.lastAt), disabled: true, title: since };
                   else primary = { label: 'Herinner klant', disabled: true, title: !rem.hasEmail ? 'Er is geen e-mailadres bekend.' : '' };
                 }
+                const renderPrimary = (cls, extra) => primary && (
+                  <button
+                    type="button"
+                    className={cls}
+                    title={primary.title}
+                    disabled={primary.disabled || primary.busy}
+                    onClick={primary.onClick}
+                    style={{ border: 0, background: '#1D1D1D', color: '#FFFFFF', borderRadius: 8, padding: '8px 14px', fontSize: 13.5, fontWeight: 500, cursor: primary.disabled ? 'not-allowed' : 'pointer', opacity: primary.disabled ? 0.55 : 1, whiteSpace: 'nowrap', ...extra }}
+                  >
+                    {primary.busy ? 'Bezig…' : primary.label}
+                  </button>
+                );
                 const iconBtn = { border: 0, background: 'transparent', borderRadius: 8, width: 32, height: 32, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 16, lineHeight: 1, color: '#4A473F', cursor: 'pointer', padding: 0 };
                 const hasNav = briefNav.index >= 0 && briefNav.total > 1;
                 return (
+                  <>
                   <div className="tfa-ws-title-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
-                    <h2 style={{ fontSize: 26, fontWeight: 600, letterSpacing: '-.01em', margin: 0, lineHeight: 1.25, minWidth: 0, overflowWrap: 'anywhere' }}>{selected.companyName || 'Nog geen bedrijfsnaam'}</h2>
+                    <h2 style={{ fontSize: 26, fontWeight: 600, letterSpacing: '-.01em', margin: 0, lineHeight: 1.25, minWidth: 0, overflowWrap: 'anywhere', marginLeft: -2 }}>{selected.companyName || 'Nog geen bedrijfsnaam'}</h2>
                     <div className="tfa-ws-controls" style={{ display: 'flex', alignItems: 'center', gap: 4, flex: 'none', marginRight: -8 }}>
-                      {primary && (
-                        <button
-                          type="button"
-                          title={primary.title}
-                          disabled={primary.disabled || primary.busy}
-                          onClick={primary.onClick}
-                          style={{ border: 0, background: '#1D1D1D', color: '#FFFFFF', borderRadius: 8, padding: '8px 14px', marginRight: 10, fontSize: 13.5, fontWeight: 500, cursor: primary.disabled ? 'not-allowed' : 'pointer', opacity: primary.disabled ? 0.55 : 1, whiteSpace: 'nowrap' }}
-                        >
-                          {primary.busy ? 'Bezig…' : primary.label}
-                        </button>
-                      )}
+                      {renderPrimary('tfa-ws-primary', { marginRight: 10 })}
                       {readOnly && STATUS_META[selected.status || 'todo'] && (
                         <span style={{ fontSize: 13, color: '#5C5850', marginRight: 10 }}>{STATUS_META[selected.status || 'todo'].label}</span>
                       )}
                       {hasNav && (
                         <>
-                          <button type="button" className="tfa-ghost" aria-label="Vorige klant" disabled={!briefNav.prev} onClick={() => briefNav.prev && handleOpenBrief(briefNav.prev)} title={briefNav.prev ? briefNav.prev.companyName || 'Vorige' : ''} style={{ ...iconBtn, opacity: briefNav.prev ? 1 : 0.3 }}>‹</button>
+                          <button type="button" className="tfa-ghost" aria-label="Vorige klant" disabled={!briefNav.prev} onClick={() => briefNav.prev && handleOpenBrief(briefNav.prev)} title={briefNav.prev ? briefNav.prev.companyName || 'Vorige' : ''} style={{ ...iconBtn, opacity: briefNav.prev ? 1 : 0.3 }}><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M10 3.5L5.5 8l4.5 4.5" /></svg></button>
                           <span style={{ fontSize: 12.5, color: '#767167', whiteSpace: 'nowrap', minWidth: 34, textAlign: 'center' }}>{briefNav.index + 1}/{briefNav.total}</span>
-                          <button type="button" className="tfa-ghost" aria-label="Volgende klant" disabled={!briefNav.next} onClick={() => briefNav.next && handleOpenBrief(briefNav.next)} title={briefNav.next ? briefNav.next.companyName || 'Volgende' : ''} style={{ ...iconBtn, opacity: briefNav.next ? 1 : 0.3 }}>›</button>
+                          <button type="button" className="tfa-ghost" aria-label="Volgende klant" disabled={!briefNav.next} onClick={() => briefNav.next && handleOpenBrief(briefNav.next)} title={briefNav.next ? briefNav.next.companyName || 'Volgende' : ''} style={{ ...iconBtn, opacity: briefNav.next ? 1 : 0.3 }}><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 3.5L10.5 8 6 12.5" /></svg></button>
                         </>
                       )}
                       {!readOnly && (
@@ -2686,9 +2767,9 @@ export default function DashboardClient({ briefs, readOnly = false }) {
                             aria-label="Meer acties"
                             disabled={archiveBusy}
                             onClick={() => setBriefMenuOpen((o) => !o)}
-                            className="tfa-ghost" style={{ ...iconBtn, fontWeight: 700 }}
+                            className="tfa-ghost" style={iconBtn}
                           >
-                            ⋯
+                            <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3" cy="8" r="1.4" /><circle cx="8" cy="8" r="1.4" /><circle cx="13" cy="8" r="1.4" /></svg>
                           </button>
                           {briefMenuOpen && (
                             <>
@@ -2724,6 +2805,8 @@ export default function DashboardClient({ briefs, readOnly = false }) {
                       </button>
                     </div>
                   </div>
+                  {primary && <div className="tfa-ws-primary-sm" style={{ display: 'none', marginTop: 12 }}>{renderPrimary('', {})}</div>}
+                  </>
                 );
               })()}
 
@@ -3391,6 +3474,7 @@ export default function DashboardClient({ briefs, readOnly = false }) {
            language used on the sidebar and the client-portal step rail. */
         .tfa-stat-tile:hover { box-shadow: 0 0 0 1px rgba(230,200,88,.5), 0 4px 18px rgba(230,200,88,.4) !important; border-color: #E6C858 !important; }
         .tfa-brief-ws { left: 240px; }
+        @media (min-width: 901px) and (max-width: 1100px) { .tfa-brief-ws { left: 72px; } }
         @media (max-width: 900px) { .tfa-brief-ws { left: 0; } }
         .tfa-modal-tab[aria-selected="false"]:hover { color: #1D1D1D !important; }
         .tfa-pick-row:hover { background: #F6F4EC; }
@@ -3409,11 +3493,11 @@ export default function DashboardClient({ briefs, readOnly = false }) {
         .tfa-sortable-th:hover { color: #1D1D1D; box-shadow: inset 0 -2px 0 rgba(230,200,88,.7); }
         @media (max-width: 640px) {
           .tfa-hide-sm { display: none; }
-          .tfa-ws-title-row { flex-direction: column; align-items: stretch !important; gap: 10px !important; }
-          .tfa-ws-title h2 { font-size: 20px !important; }
-          .tfa-ws-controls { width: 100%; flex: none; }
-          .tfa-ws-controls > * { flex: 1 1 auto; }
-          .tfa-ws-controls select { width: 100%; }
+          .tfa-ws-title-row { flex-wrap: nowrap !important; gap: 8px !important; }
+          .tfa-ws-title-row h2 { font-size: 21px !important; flex: 1 1 auto; }
+          .tfa-ws-controls { flex: none; }
+          .tfa-ws-primary { display: none !important; }
+          .tfa-ws-primary-sm { display: block !important; }
           .tfa-prop-card { padding: 12px !important; }
           .tfa-dash-table { min-width: 620px !important; }
           .tfa-dash-table td, .tfa-dash-table th { padding: 10px 12px !important; }
