@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import {
   variationsSummaryLabel, variationsCountOf, parseVariationScripts, parseReviewRounds as parseReviewRoundsOf,
   reviewOverIncludedCap, PRODUCTION_STATUS_LABELS, INCLUDED_REVISIONS, formatRoundLabel, formatDateTime, formatShortDateTime,
@@ -10,7 +11,7 @@ import {
 import AutoTextarea from './AutoTextarea';
 import BriefingPanel, { ToneCard } from './BriefingPanel';
 import { EmailStatusPanel } from './ProofPanels';
-import { reminderState, agoLabel, REMINDER_SHOW_AFTER_DAYS } from '../lib/reminders';
+import { reminderState, agoLabel, daysSince, REMINDER_SHOW_AFTER_DAYS } from '../lib/reminders';
 import Indicator from './Indicator';
 import { scriptIndicator, productionIndicator, nextStepOf, progressOf, wasReleasedBefore } from './statusIndicators';
 import { profileOfBrief, answersOfBrief } from '../lib/formProfile';
@@ -1241,6 +1242,7 @@ function airDateCell(b, due) {
 }
 
 export default function DashboardClient({ briefs, readOnly = false }) {
+  const router = useRouter();
   const [rows, setRows] = useState(briefs);
   const [range, setRange] = useState('all');
   const [sortField, setSortField] = useState('updatedAt');
@@ -1461,6 +1463,29 @@ export default function DashboardClient({ briefs, readOnly = false }) {
     return () => { window.removeEventListener('popstate', onPop); window.removeEventListener('keydown', onKey); };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // The sidebar's Dashboard link points at the page we are already on, so it
+  // would do nothing while a brief (or the archive/tests view) is open. Make
+  // it always bring you to the plain dashboard.
+  const dashHomeRef = useRef(null);
+  dashHomeRef.current = () => {
+    if (selected) closeBrief();
+    setShowArchived(false); setShowTests(false); setCleanupOpen(false); setPage(1); setCheckedIds(new Set());
+  };
+  useEffect(() => {
+    const onClick = (e) => {
+      if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const a = e.target && e.target.closest ? e.target.closest('a.tfa-dash-navlink') : null;
+      if (!a || a.getAttribute('href') !== '/dashboard') return;
+      e.preventDefault();
+      dashHomeRef.current();
+      window.scrollTo(0, 0);
+    };
+    // Capture phase: runs before the Link's own handler, which then sees the
+    // click was already handled and does not navigate.
+    document.addEventListener('click', onClick, true);
+    return () => document.removeEventListener('click', onClick, true);
+  }, []);
+
   // Clear any unsent note/review-link draft, and jump back to the first tab,
   // whenever a different brief's modal opens (or the modal closes) —
   // otherwise a half-typed value for one brief could get silently posted to
@@ -1494,7 +1519,8 @@ export default function DashboardClient({ briefs, readOnly = false }) {
     // still opens on Overzicht as before.
     // A brief whose scripts are waiting for TFA opens straight on Script.
     const scriptsWaiting = !!(selected && selected.submittedAt && !selected.scriptsReleasedAt && !selected.finalizedAt);
-    setModalTab(!readOnly && scriptsWaiting ? 'script' : !readOnly && selected && selected.productionStatus ? 'productie' : 'overzicht');
+    const nxStep = selected && !readOnly ? nextStepOf(selected) : null;
+    setModalTab(!readOnly && (scriptsWaiting || (nxStep && nxStep.who === 'us' && nxStep.tab === 'script')) ? 'script' : !readOnly && selected && selected.productionStatus ? 'productie' : 'overzicht');
   }, [selected && selected.id]);
 
   async function handleAddReviewRound(id) {
@@ -1780,6 +1806,107 @@ export default function DashboardClient({ briefs, readOnly = false }) {
     () => rows.filter((b) => b.deliveredAt && !b.isTest).sort((a, b) => (a.deliveredAt < b.deliveredAt ? 1 : a.deliveredAt > b.deliveredAt ? -1 : 0)),
     [rows]
   );
+  // Briefs waiting for a script check: a new brief, a script the client changed,
+  // or "none of the proposals fit". Oldest first. A view of the same briefs
+  // as the main table, not a separate list.
+  const reviewQueue = useMemo(() => {
+    const REASON = { review_scripts: 'Nieuwe brief', check_script: 'Klant paste het script aan', new_script: 'Geen voorstel past' };
+    return rows
+      .filter((b) => !b.archivedAt && !b.isTest)
+      .map((b) => ({ b, step: nextStepOf(b) }))
+      .filter(({ step }) => step.who === 'us' && REASON[step.key])
+      .map(({ b, step }) => ({
+        b,
+        reason: REASON[step.key],
+        since: (step.key === 'review_scripts' ? b.submittedAt : step.key === 'check_script' ? (b.finalizedAt || b.updatedAt) : b.updatedAt) || b.updatedAt || b.createdAt || '',
+      }))
+      .sort((x, y) => (x.since < y.since ? -1 : x.since > y.since ? 1 : 0));
+  }, [rows]);
+  // The count on the tab title and, for the installed app, on its icon. It is
+  // the same for everybody and only drops when the check is done, not when
+  // somebody merely opens the brief.
+  // The tab title and the installed app's badge count what needs THIS
+  // person's attention: briefs they have not opened yet, plus scripts waiting
+  // to be checked. (Unseen is personal, see lib/seenState.js.)
+  const attentionCount = useMemo(() => {
+    if (readOnly) return 0;
+    const ids = new Set(reviewQueue.map((r) => r.id));
+    rows.forEach((b) => { if (!b.archivedAt && !b.isTest && isUnseenBrief(b)) ids.add(b.id); });
+    return ids.size;
+  }, [rows, reviewQueue, readOnly]);
+  useEffect(() => {
+    if (readOnly || typeof document === 'undefined') return undefined;
+    const n = attentionCount;
+    // Next rewrites the title after every refresh, so re-apply the count
+    // whenever the title changes underneath us.
+    const apply = () => {
+      const base = document.title.replace(/^\(\d+\)\s*/, '');
+      const want = n > 0 ? '(' + n + ') ' + base : base;
+      if (document.title !== want) document.title = want;
+    };
+    apply();
+    // Watch the whole head: Next may swap the <title> element itself.
+    const mo = new MutationObserver(apply);
+    mo.observe(document.head, { childList: true, characterData: true, subtree: true });
+    try {
+      if (n > 0 && navigator.setAppBadge) navigator.setAppBadge(n).catch(() => {});
+      else if (n === 0 && navigator.clearAppBadge) navigator.clearAppBadge().catch(() => {});
+    } catch (e) { /* not supported */ }
+    return () => { if (mo) mo.disconnect(); document.title = document.title.replace(/^\(\d+\)\s*/, ''); };
+  }, [attentionCount, readOnly]);
+
+  // Automatic refresh: ask the server for fresh data every minute and when
+  // the window comes back into focus. The new list replaces the old one only
+  // when nobody is mid-edit, otherwise it waits for the next tick.
+  const pendingBriefsRef = useRef(null);
+  const lastRefreshRef = useRef(Date.now());
+  const metaBusyRef = useRef(false);
+  metaBusyRef.current = metaBusy;
+  useEffect(() => {
+    if (readOnly) return undefined;
+    pendingBriefsRef.current = briefs;
+    applyPending();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [briefs]);
+  function applyPending() {
+    const next = pendingBriefsRef.current;
+    if (!next || typeof document === 'undefined') return;
+    const el = document.activeElement;
+    const typing = el && (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT' || el.tagName === 'SELECT' || el.isContentEditable);
+    if (typing || metaBusyRef.current) return;
+    pendingBriefsRef.current = null;
+    setRows(next);
+  }
+  useEffect(() => {
+    if (readOnly || typeof document === 'undefined') return undefined;
+    const tick = (force) => {
+      applyPending();
+      if (document.visibilityState !== 'visible') return;
+      if (!force && Date.now() - lastRefreshRef.current < 20000) return;
+      lastRefreshRef.current = Date.now();
+      router.refresh();
+    };
+    const iv = setInterval(() => tick(false), 60000);
+    const onVis = () => { if (document.visibilityState === 'visible') tick(false); };
+    window.addEventListener('focus', onVis);
+    document.addEventListener('visibilitychange', onVis);
+    return () => { clearInterval(iv); window.removeEventListener('focus', onVis); document.removeEventListener('visibilitychange', onVis); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [readOnly]);
+
+  // Deep link from a push notification: /dashboard?brief=<id> opens that brief.
+  const deepLinkDoneRef = useRef(false);
+  useEffect(() => {
+    if (deepLinkDoneRef.current || typeof window === 'undefined') return;
+    const id = new URLSearchParams(window.location.search).get('brief');
+    if (!id) { deepLinkDoneRef.current = true; return; }
+    const found = rows.find((b) => b.id === id);
+    if (!found) return;
+    deepLinkDoneRef.current = true;
+    try { window.history.replaceState(window.history.state, '', '/dashboard'); } catch (e) { /* ignore */ }
+    handleOpenBrief(found);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rows]);
   const toInvoice = doneRows.filter((b) => !b.invoicedAt);
   const doneVisible = doneFilter === 'open' ? doneRows.filter((b) => !b.invoicedAt || justInvoiced.has(b.id)) : doneRows;
 
@@ -2554,6 +2681,44 @@ export default function DashboardClient({ briefs, readOnly = false }) {
         </div>
         )}
       </div>
+
+      {!readOnly && !showArchived && !showTests && reviewQueue.length > 0 && (
+        <section aria-labelledby="tfa-review-title" style={{ marginTop: 34 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
+            <h2 id="tfa-review-title" style={{ fontSize: 16, fontWeight: 600, margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
+              Nakijken
+              <span style={{ color: '#6B675D', fontWeight: 400 }}>{reviewQueue.length}</span>
+              <span className="tfa-info" tabIndex={0} role="note" aria-label="Uitleg" data-tip="Briefs waarvan de scripts door jou nagekeken moeten worden: een nieuwe brief, een script dat de klant aanpaste, of 'geen voorstel past'. Dezelfde briefs staan ook in de tabel hierboven. Ze verdwijnen hier zodra je ze hebt vrijgegeven of goedgekeurd.">ⓘ</span>
+            </h2>
+          </div>
+          <div style={{ background: '#FFFFFF', border: '1px solid #E8E5DA', borderRadius: 12, overflowX: 'auto', overscrollBehaviorX: 'contain' }}>
+            <table className="tfa-dash-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+              <thead>
+                <tr style={{ textAlign: 'left' }}>
+                  {['Bedrijf', 'Reden', 'Wacht', 'Toegewezen'].map((h) => (
+                    <th key={h} style={{ padding: '10px 16px', color: '#6B675D', fontWeight: 500, fontSize: 12, whiteSpace: 'nowrap' }}>{h}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {reviewQueue.map(({ b, reason, since }) => {
+                  const days = daysSince(since);
+                  const hours = Math.max(0, Math.floor((Date.now() - Date.parse(since || '')) / 3600000));
+                  const wait = !since ? '—' : days >= 1 ? days + ' d' : hours >= 1 ? hours + ' u' : 'zojuist';
+                  return (
+                    <tr key={b.id} className="tfa-dash-row" tabIndex={0} onClick={() => handleOpenBrief(b)} onKeyDown={(e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) { e.preventDefault(); handleOpenBrief(b); } }} style={{ cursor: 'pointer', borderTop: '1px solid #F0EEE6' }}>
+                      <td style={{ padding: '12px 16px', fontWeight: 500, color: b.companyName ? '#1D1D1D' : '#6B675D' }}>{b.companyName || 'Nog geen bedrijfsnaam'}</td>
+                      <td style={{ padding: '12px 16px', color: '#4A473F' }}>{reason}</td>
+                      <td style={{ padding: '12px 16px', color: days >= 3 ? '#C2513F' : '#4A473F', whiteSpace: 'nowrap' }}>{wait}</td>
+                      <td style={{ padding: '12px 16px', color: b.assignedTo ? '#1D1D1D' : '#767167', whiteSpace: 'nowrap' }}>{b.assignedTo || '—'}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
 
       {!readOnly && doneRows.length > 0 && (
         <section aria-labelledby="tfa-done-title" style={{ marginTop: 34 }}>

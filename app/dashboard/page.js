@@ -1,9 +1,11 @@
-import { listBriefs } from '../../lib/db';
+import { listBriefs, listSeenBy } from '../../lib/db';
 import { getViewer, scopeBriefs } from '../../lib/access';
 import { toPublicBrief } from '../../lib/publicBrief';
+import PushBell from '../../components/PushBell';
 import DashboardClient from '../../components/DashboardClient';
 import DashboardSidebar, { DASHBOARD_SHELL_STYLES } from '../../components/DashboardSidebar';
 import { isUnseenBrief } from '../../lib/briefState.js';
+import { withPersonalSeen, seenKeyOf } from '../../lib/seenState';
 
 // Real, changing data (submitted briefs) — never statically cache this page.
 export const dynamic = 'force-dynamic';
@@ -16,7 +18,9 @@ export default async function DashboardPage() {
   const briefs = scopeBriefs(viewer, await listBriefs())
     .filter((b) => !isAgency || (!b.archivedAt && !b.isTest))
     .map((b) => (isAgency ? toPublicBrief(b) : b));
-  const unseenCount = briefs.filter((b) => !b.archivedAt && !b.isTest && isUnseenBrief(b)).length;
+  // "New" is personal for staff: only what this person has opened counts as seen.
+  const shown = isAgency ? briefs : withPersonalSeen(briefs, await listSeenBy(seenKeyOf(viewer)));
+  const unseenCount = shown.filter((b) => !b.archivedAt && !b.isTest && isUnseenBrief(b)).length;
 
   return (
     <div style={{ minHeight: '100vh', background: '#DEDCD7', display: 'flex' }} className="tfa-dash-shell">
@@ -32,8 +36,9 @@ export default async function DashboardPage() {
               {unseenCount} nieuwe brief{unseenCount === 1 ? '' : 's'}
             </span>
           )}
+          {!isAgency && <PushBell />}
         </header>
-        <DashboardClient briefs={briefs} readOnly={isAgency} />
+        <DashboardClient briefs={shown} readOnly={isAgency} />
       </main>
 
       <style dangerouslySetInnerHTML={{ __html: DASHBOARD_SHELL_STYLES }} />

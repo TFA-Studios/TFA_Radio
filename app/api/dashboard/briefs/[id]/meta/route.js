@@ -1,6 +1,7 @@
-import { requireStaffApi } from '../../../../../../lib/access';
+import { getViewer, requireStaffApi } from '../../../../../../lib/access';
 import { NextResponse } from 'next/server';
-import { getBrief, updateBriefTeamMeta } from '../../../../../../lib/db';
+import { getBrief, updateBriefTeamMeta, markSeenBy } from '../../../../../../lib/db';
+import { seenKeyOf } from '../../../../../../lib/seenState';
 import { notifyAssigned } from '../../../../../../lib/slack';
 
 // Producer-only — gated by middleware.js, same as the status route.
@@ -42,6 +43,8 @@ export async function PATCH(request, { params }) {
   const before = await getBrief(params.id);
   const brief = await updateBriefTeamMeta(params.id, patch);
   if (!brief) return NextResponse.json({ error: 'not_found' }, { status: 404 });
+  // Seen is personal: remember that THIS person opened it.
+  if (patch.seen) await markSeenBy(seenKeyOf(await getViewer()), params.id);
 
   if (
     Object.prototype.hasOwnProperty.call(patch, 'assignedTo') &&

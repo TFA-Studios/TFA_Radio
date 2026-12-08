@@ -476,3 +476,30 @@ import { reminderTargetOf, reminderState, lastReminderAt, REMINDER_COOLDOWN_MS }
     assert5.equal(wasReleasedBefore({ eventLog: JSON.stringify([{ type: 'released' }, { type: 'reopened' }]) }), true);
   });
 }
+
+import { withPersonalSeen, PER_PERSON_SEEN_FROM } from '../lib/seenState.js';
+import { wantsCategory } from '../lib/pushTargets.js';
+import { isUnseenBrief as _isUnseen } from '../lib/briefState.js';
+
+test('personal seen: opening by one person does not clear it for another', () => {
+  const b = { id: 'x', submittedAt: '2026-12-10T10:00:00.000Z', seenAt: null };
+  const karim = withPersonalSeen([b], new Map([['x', '2026-12-10T11:00:00.000Z']]))[0];
+  const marco = withPersonalSeen([b], new Map())[0];
+  assert.equal(_isUnseen(karim), false);
+  assert.equal(_isUnseen(marco), true);
+});
+
+test('personal seen: old shared marks still count as seen, new ones do not', () => {
+  const old = { id: 'a', submittedAt: '2026-11-01T10:00:00.000Z', seenAt: '2026-11-02T10:00:00.000Z' };
+  const fresh = { id: 'b', submittedAt: '2026-12-10T10:00:00.000Z', seenAt: '2026-12-10T10:05:00.000Z' };
+  const out = withPersonalSeen([old, fresh], new Map());
+  assert.equal(_isUnseen(out[0]), false);
+  assert.equal(_isUnseen(out[1]), true);
+  assert.ok(PER_PERSON_SEEN_FROM);
+});
+
+test('push categories are per device', () => {
+  assert.equal(wantsCategory({ categories: 'check,other' }, 'other'), true);
+  assert.equal(wantsCategory({ categories: 'check' }, 'other'), false);
+  assert.equal(wantsCategory({ categories: '' }, 'check'), false);
+});
