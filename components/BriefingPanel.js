@@ -26,8 +26,8 @@ function Answer({ label, value, wide, href }) {
   const filled = value !== undefined && value !== null && String(value).trim() !== '';
   return (
     <div style={wide ? { gridColumn: '1 / -1' } : undefined}>
-      <div style={{ fontSize: 12, fontWeight: 500, color: '#5C5850' }}>{label}</div>
-      <div style={{ fontSize: 13.5, marginTop: 3, color: filled ? '#1D1D1D' : '#6B675D', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', lineHeight: 1.55 }}>
+      <div style={{ fontSize: 12, fontWeight: 400, color: '#767167', letterSpacing: '.01em' }}>{label}</div>
+      <div style={{ fontSize: 14.5, fontWeight: filled ? 500 : 400, marginTop: 3, color: filled ? '#1D1D1D' : '#8A8678', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', lineHeight: 1.55 }}>
         {filled ? value : 'Niet ingevuld'}
         {filled && href && <> <a href={href} target="_blank" rel="noopener noreferrer" style={{ color: '#1F6F8C' }}>↗</a></>}
       </div>

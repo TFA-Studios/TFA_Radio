@@ -209,11 +209,17 @@ function StatusSelect({ brief, onChange, compact, disabled }) {
   );
 }
 
+// One look for "label above value" everywhere on the brief page: a quiet small
+// label, and a darker, heavier value, so the two never blur together.
+const FIELD_LABEL = { fontSize: 12, fontWeight: 400, color: '#767167', letterSpacing: '.01em' };
+const FIELD_VALUE = { fontSize: 14.5, fontWeight: 500, color: '#1D1D1D', lineHeight: 1.45 };
+const FIELD_VALUE_EMPTY = { fontSize: 14.5, fontWeight: 400, color: '#8A8678', lineHeight: 1.45 };
+
 function Field({ label, children, empty }) {
   return (
     <div>
-      <div style={{ fontSize: 12, fontWeight: 500, color: '#5C5850' }}>{label}</div>
-      <div style={{ fontSize: 13.5, marginTop: 3, color: empty ? '#6B675D' : '#1D1D1D' }}>{children}</div>
+      <div style={FIELD_LABEL}>{label}</div>
+      <div style={{ ...(empty ? FIELD_VALUE_EMPTY : FIELD_VALUE), marginTop: 3 }}>{children}</div>
     </div>
   );
 }
@@ -1042,14 +1048,17 @@ function ScriptAuditPanel({ brief, cardStyle, onUpdated }) {
           <SentVsClient sent={generated} client={mainNow} />
         </div>
       )}
-      {changes.variations.map((vi) => {
+      {variationsCountOf(brief) > 0 && Array.from({ length: variationsCountOf(brief) }).map((_, vi) => {
         const drafts = draftVariationsOfBrief(brief);
         const sentV = drafts[vi] !== undefined && drafts[vi] !== '' ? drafts[vi] : generated;
         const cur = parseJsonArray(brief.variationScripts)[vi] || '';
+        const info = variationInfoLabelFull(parseVariationInfo(brief)[vi]);
+        const changed = changes.variations.includes(vi);
         return (
-          <div key={'v' + vi} style={{ marginBottom: 10 }}>
-            <div style={{ fontSize: 13, fontWeight: 500, color: '#1D1D1D', marginBottom: 8 }}>{variationsCountOf(brief) > 1 ? 'Variatie ' + (vi + 1) : 'Variatie'}</div>
-            <SentVsClient sent={sentV} client={cur} />
+          <div key={'v' + vi} style={{ marginBottom: 14 }}>
+            <div style={{ fontSize: 13, fontWeight: 500, color: '#1D1D1D', marginBottom: 2 }}>{variationsCountOf(brief) > 1 ? 'Variatie ' + (vi + 1) : 'Variatie'}</div>
+            <div style={{ fontSize: 12.5, color: '#6B675D', marginBottom: 8 }}>{info ? 'Gewenst door de klant: ' + info : 'De klant gaf geen toelichting'}{changed ? '' : ' · niet aangepast'}</div>
+            {changed && <SentVsClient sent={sentV} client={cur} />}
           </div>
         );
       })}
@@ -1067,7 +1076,7 @@ function ScriptAuditPanel({ brief, cardStyle, onUpdated }) {
       )}
 
       {status !== 'approved' && (
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginTop: 18 }}>
           <button type="button" disabled={!!busy} onClick={() => act({ action: 'approve', notify: true }, 'approve')} style={{ ...btn, background: '#1D1D1D', color: '#fff', border: '1px solid #1D1D1D' }}>
             {busy === 'approve' ? 'Bezig…' : 'Akkoord en klant laten weten'}
           </button>
@@ -2037,7 +2046,7 @@ export default function DashboardClient({ briefs, readOnly = false }) {
           <ModalSectionTitle>Stem</ModalSectionTitle>
           {selected.selectedVoiceLabel ? (
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <span style={{ fontWeight: 500, fontSize: 15 }}>{selected.selectedVoiceLabel}</span>
+              <span style={FIELD_VALUE}>{selected.selectedVoiceLabel}</span>
               {!readOnly && <CopyButton text={selected.selectedVoiceLabel} />}
             </div>
           ) : dash}
@@ -2066,7 +2075,7 @@ export default function DashboardClient({ briefs, readOnly = false }) {
                   >
                     <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: '50%', flex: 'none', background: isUsed ? '#D4AE2E' : '#D9D5C7' }} />
                     <div style={{ minWidth: 0, flex: 1 }}>
-                      <div style={{ fontWeight: isUsed ? 500 : 400 }}>{t.title || 'Onbekende track'}{t.artist ? ` (${t.artist})` : ''}</div>
+                      <div style={FIELD_VALUE}>{t.title || 'Onbekende track'}{t.artist ? ` (${t.artist})` : ''}</div>
                       <div style={META_TEXT}>{t.playlistName || 'categorie onbekend'}</div>
                     </div>
                     {tracks.length > 1 && isUsed && <span style={{ ...META_TEXT, color: '#6E5410', fontWeight: 500 }}>Gebruikt</span>}
@@ -2628,68 +2637,46 @@ export default function DashboardClient({ briefs, readOnly = false }) {
           <div
             style={{ background: '#F6F4EC', width: '100%', height: '100%', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}
           >
-            <div style={{ padding: '14px ' + PAGE_GUTTER + ' 0', flex: 'none' }}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 20 }}>
-                <button type="button" onClick={closeBrief} className="tfa-ws-btn tfa-ghost" style={{ border: 0, background: 'transparent', borderRadius: 8, padding: '6px 10px', margin: '0 -10px', fontSize: 13, fontWeight: 500, cursor: 'pointer', color: '#4A473F', whiteSpace: 'nowrap' }}>
-                  ← <span className="tfa-hide-sm">Terug naar </span>dashboard
-                </button>
-                {briefNav.index >= 0 && briefNav.total > 1 && (
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 12.5, color: '#767167', marginRight: -10 }}>
-                    <button type="button" className="tfa-ghost" aria-label="Vorige klant" disabled={!briefNav.prev} onClick={() => briefNav.prev && handleOpenBrief(briefNav.prev)} title={briefNav.prev ? briefNav.prev.companyName || 'Vorige' : ''} style={navBtnStyle(!briefNav.prev)}>‹<span className="tfa-hide-sm"> Vorige</span></button>
-                    <span style={{ whiteSpace: 'nowrap' }}>{briefNav.index + 1} van {briefNav.total}</span>
-                    <button type="button" className="tfa-ghost" aria-label="Volgende klant" disabled={!briefNav.next} onClick={() => briefNav.next && handleOpenBrief(briefNav.next)} title={briefNav.next ? briefNav.next.companyName || 'Volgende' : ''} style={navBtnStyle(!briefNav.next)}><span className="tfa-hide-sm">Volgende </span>›</button>
-                  </div>
-                )}
-              </div>
+            <div style={{ padding: '24px ' + PAGE_GUTTER + ' 0', flex: 'none' }}>
               {(() => {
                 const next = readOnly ? null : nextStepOf(selected);
                 const rem = readOnly ? null : reminderState(selected);
-                const goTab = (t) => { setModalTab(t); if (modalBodyRef.current) modalBodyRef.current.scrollTop = 0; };
-                const showRem = rem && rem.target && next && next.who === 'client';
-                // One primary action that follows the next step. Waiting on the client:
-                // remind them. TFA's turn: jump to where it is handled (not shown when
-                // you are already there).
+                // Waiting on the client: the one thing worth a button is a reminder.
+                // What TFA has to do is shown by the dot on the tab itself.
                 let primary = null;
-                if (next && next.who === 'client' && showRem) {
-                  if (rem.canSend) primary = { label: rem.lastAt ? 'Herinner opnieuw' : 'Herinner klant', onClick: () => handleRemind(selected), busy: remindBusy, title: 'Vraagt de klant om ' + rem.target.ask + '. Gaat naar ' + selected.contactEmail + '.' };
-                  else if (rem.tooSoon) primary = { label: 'Herinnerd ' + agoLabel(rem.lastAt), disabled: true, title: 'Er is al een herinnering verstuurd.' };
+                if (next && next.who === 'client' && rem && rem.target) {
+                  const since = (rem.waitingDays >= 1 ? 'Wacht ' + rem.waitingDays + ' d. ' : '') + (rem.lastAt ? (rem.count > 1 ? rem.count + '× herinnerd, laatst ' : 'Herinnerd ') + agoLabel(rem.lastAt) + '. ' : '');
+                  if (rem.canSend) primary = { label: rem.lastAt ? 'Herinner opnieuw' : 'Herinner klant', onClick: () => handleRemind(selected), busy: remindBusy, title: since + 'Vraagt de klant om ' + rem.target.ask + '. Gaat naar ' + selected.contactEmail + '.' };
+                  else if (rem.tooSoon) primary = { label: 'Herinnerd ' + agoLabel(rem.lastAt), disabled: true, title: since };
                   else primary = { label: 'Herinner klant', disabled: true, title: !rem.hasEmail ? 'Er is geen e-mailadres bekend.' : '' };
                 }
-                const dotColor = !next ? null : next.who === 'us' ? '#D4AE2E' : next.who === 'done' ? '#1D7A46' : '#B8B4A6';
+                const iconBtn = { border: 0, background: 'transparent', borderRadius: 8, width: 32, height: 32, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 16, lineHeight: 1, color: '#4A473F', cursor: 'pointer', padding: 0 };
+                const hasNav = briefNav.index >= 0 && briefNav.total > 1;
                 return (
                   <div className="tfa-ws-title-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
-                    <div className="tfa-ws-title" style={{ minWidth: 0 }}>
-                      <h2 style={{ fontSize: 26, fontWeight: 600, letterSpacing: '-.01em', margin: 0, lineHeight: 1.2 }}>{selected.companyName || 'Nog geen bedrijfsnaam'}</h2>
-                      {next && (
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8, flexWrap: 'wrap', fontSize: 14, color: '#4A473F' }}>
-                          <span aria-hidden="true" style={{ width: 7, height: 7, borderRadius: '50%', background: dotColor, flex: 'none' }} />
-                          {next.who === 'us' && modalTab !== next.tab ? (
-                            <button type="button" className="tfa-nextlink" onClick={() => goTab(next.tab)} style={{ border: 0, background: 'none', padding: 0, font: 'inherit', color: '#1D1D1D', cursor: 'pointer', textDecoration: 'underline', textDecorationColor: '#CFCBBE', textUnderlineOffset: 3 }}>{next.label} →</button>
-                          ) : (
-                            <span>{next.label}</span>
-                          )}
-                          {next.who === 'client' && rem && rem.target && (
-                            <span style={{ fontSize: 12.5, color: '#767167' }}>
-                              {rem.waitingDays >= 1 ? rem.waitingDays + ' d' : ''}
-                              {rem.lastAt ? (rem.waitingDays >= 1 ? ' · ' : '') + (rem.count > 1 ? rem.count + '× herinnerd, laatst ' : 'herinnerd ') + agoLabel(rem.lastAt) : ''}
-                            </span>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                    <div className="tfa-ws-controls" style={{ display: 'flex', alignItems: 'center', gap: 6, flex: 'none', marginRight: -10 }}>
+                    <h2 style={{ fontSize: 26, fontWeight: 600, letterSpacing: '-.01em', margin: 0, lineHeight: 1.25, minWidth: 0, overflowWrap: 'anywhere' }}>{selected.companyName || 'Nog geen bedrijfsnaam'}</h2>
+                    <div className="tfa-ws-controls" style={{ display: 'flex', alignItems: 'center', gap: 4, flex: 'none', marginRight: -8 }}>
                       {primary && (
                         <button
                           type="button"
                           title={primary.title}
                           disabled={primary.disabled || primary.busy}
                           onClick={primary.onClick}
-                          style={{ border: 0, background: '#1D1D1D', color: '#FFFFFF', borderRadius: 8, padding: '8px 14px', fontSize: 13.5, fontWeight: 500, cursor: primary.disabled ? 'not-allowed' : 'pointer', opacity: primary.disabled ? 0.55 : 1, whiteSpace: 'nowrap' }}
+                          style={{ border: 0, background: '#1D1D1D', color: '#FFFFFF', borderRadius: 8, padding: '8px 14px', marginRight: 10, fontSize: 13.5, fontWeight: 500, cursor: primary.disabled ? 'not-allowed' : 'pointer', opacity: primary.disabled ? 0.55 : 1, whiteSpace: 'nowrap' }}
                         >
                           {primary.busy ? 'Bezig…' : primary.label}
                         </button>
                       )}
-                      <StatusSelect disabled={readOnly} brief={selected} onChange={handleStatusChange} compact />
+                      {readOnly && STATUS_META[selected.status || 'todo'] && (
+                        <span style={{ fontSize: 13, color: '#5C5850', marginRight: 10 }}>{STATUS_META[selected.status || 'todo'].label}</span>
+                      )}
+                      {hasNav && (
+                        <>
+                          <button type="button" className="tfa-ghost" aria-label="Vorige klant" disabled={!briefNav.prev} onClick={() => briefNav.prev && handleOpenBrief(briefNav.prev)} title={briefNav.prev ? briefNav.prev.companyName || 'Vorige' : ''} style={{ ...iconBtn, opacity: briefNav.prev ? 1 : 0.3 }}>‹</button>
+                          <span style={{ fontSize: 12.5, color: '#767167', whiteSpace: 'nowrap', minWidth: 34, textAlign: 'center' }}>{briefNav.index + 1}/{briefNav.total}</span>
+                          <button type="button" className="tfa-ghost" aria-label="Volgende klant" disabled={!briefNav.next} onClick={() => briefNav.next && handleOpenBrief(briefNav.next)} title={briefNav.next ? briefNav.next.companyName || 'Volgende' : ''} style={{ ...iconBtn, opacity: briefNav.next ? 1 : 0.3 }}>›</button>
+                        </>
+                      )}
                       {!readOnly && (
                         <div style={{ position: 'relative' }}>
                           <button
@@ -2699,14 +2686,22 @@ export default function DashboardClient({ briefs, readOnly = false }) {
                             aria-label="Meer acties"
                             disabled={archiveBusy}
                             onClick={() => setBriefMenuOpen((o) => !o)}
-                            className="tfa-ghost" style={{ border: 0, background: 'transparent', borderRadius: 8, padding: '6px 10px', fontSize: 16, fontWeight: 700, cursor: 'pointer', color: '#5C5850', lineHeight: 1.2 }}
+                            className="tfa-ghost" style={{ ...iconBtn, fontWeight: 700 }}
                           >
                             ⋯
                           </button>
                           {briefMenuOpen && (
                             <>
                               <div onClick={() => setBriefMenuOpen(false)} style={{ position: 'fixed', inset: 0, zIndex: 20 }} />
-                              <div role="menu" style={{ position: 'absolute', right: 0, top: 'calc(100% + 6px)', zIndex: 21, minWidth: 200, background: '#FFFFFF', border: '1px solid #ECE9DF', borderRadius: 10, boxShadow: '0 8px 24px rgba(29,29,29,.10)', padding: 6 }}>
+                              <div role="menu" style={{ position: 'absolute', right: 0, top: 'calc(100% + 6px)', zIndex: 21, minWidth: 210, background: '#FFFFFF', border: '1px solid #ECE9DF', borderRadius: 10, boxShadow: '0 8px 24px rgba(29,29,29,.10)', padding: 6 }}>
+                                <div style={{ padding: '6px 10px 2px', fontSize: 11.5, color: '#767167', textTransform: 'uppercase', letterSpacing: '.05em' }}>Status</div>
+                                {STATUS_ORDER.map((k) => (
+                                  <button key={k} type="button" role="menuitemradio" aria-checked={(selected.status || 'todo') === k} onClick={() => { setBriefMenuOpen(false); handleStatusChange(selected.id, k); }} style={{ ...briefMenuItem, display: 'flex', justifyContent: 'space-between', gap: 12 }}>
+                                    <span>{STATUS_META[k].label}</span>
+                                    {(selected.status || 'todo') === k && <span aria-hidden="true">✓</span>}
+                                  </button>
+                                ))}
+                                <div style={{ height: 1, background: '#ECE9DF', margin: '6px 4px' }} />
                                 <a role="menuitem" href={`/api/dashboard/briefs/${selected.id}/pdf`} onClick={() => setBriefMenuOpen(false)} style={{ ...briefMenuItem, textDecoration: 'none', boxSizing: 'border-box' }}>Download PDF</a>
                                 <button type="button" role="menuitem" onClick={() => { setBriefMenuOpen(false); setTest([selected.id], !selected.isTest); }} style={briefMenuItem}>
                                   {selected.isTest ? 'Geen test' : 'Markeer als test'}
@@ -2724,6 +2719,9 @@ export default function DashboardClient({ briefs, readOnly = false }) {
                           )}
                         </div>
                       )}
+                      <button type="button" className="tfa-ghost" onClick={closeBrief} aria-label="Terug naar dashboard" title="Terug naar dashboard" style={{ ...iconBtn, marginLeft: 4 }}>
+                        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9" /></svg>
+                      </button>
                     </div>
                   </div>
                 );
@@ -2740,7 +2738,8 @@ export default function DashboardClient({ briefs, readOnly = false }) {
               <div role="tablist" className="tfa-modal-tabs" style={{ display: 'flex', alignItems: 'flex-end', gap: 26, marginTop: 20, overflowX: 'auto', boxShadow: 'inset 0 -1px 0 #ECE9DF' }}>
                 {modalTabsFor(selected, readOnly).map((t) => {
                   const active = modalTab === t.key;
-                  const needsYou = t.key === 'script' && (scriptsWaiting || scriptCheckState(selected) === 'pending' || scriptCheckState(selected) === 'nofit');
+                  const nx = readOnly ? null : nextStepOf(selected);
+                  const needsYou = !!nx && nx.who === 'us' && nx.tab === t.key;
                   return (
                     <button
                       key={t.key}
@@ -2756,9 +2755,7 @@ export default function DashboardClient({ briefs, readOnly = false }) {
                       }}
                     >
                       {t.label}
-                      {needsYou && <span aria-hidden="true" title="Wacht op jou" style={{ width: 6, height: 6, borderRadius: 999, background: '#C2513F' }} />}
-                      {t.key === 'uitlevering' && !selected.deliveredAt && <span aria-hidden="true" title="Nog te leveren" style={{ width: 6, height: 6, borderRadius: 999, background: '#D4AE2E' }} />}
-                      {t.key === 'uitlevering' && selected.deliveredAt && <span aria-hidden="true" title="Geleverd" style={{ width: 6, height: 6, borderRadius: 999, background: '#1D7A46' }} />}
+                      {needsYou && <span role="img" aria-label="Actie nodig" title="Actie nodig" style={{ width: 7, height: 7, borderRadius: 999, background: '#D4AE2E' }} />}
                     </button>
                   );
                 })}
@@ -3082,7 +3079,7 @@ export default function DashboardClient({ briefs, readOnly = false }) {
                 <ModalSectionTitle>Team en notities</ModalSectionTitle>
                 <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
                   <div style={{ flex: '1 1 200px' }}>
-                    <div style={{ fontSize: 12, fontWeight: 500, color: '#5C5850', marginBottom: 4 }}>Toegewezen aan</div>
+                    <div style={{ ...FIELD_LABEL, marginBottom: 4 }}>Toegewezen aan</div>
                     <select
                       aria-label="Toegewezen aan"
                       value={ASSIGNEE_OPTIONS.includes(selected.assignedTo) ? selected.assignedTo : ''}
@@ -3105,7 +3102,7 @@ export default function DashboardClient({ briefs, readOnly = false }) {
                         needs this on air (see formatAirDate in flowData.js).
                         Set on the client's own delivery step, not editable
                         by the team. */}
-                    <div style={{ fontSize: 12, fontWeight: 500, color: '#5C5850', marginBottom: 4 }}>Live-datum (op de radio)</div>
+                    <div style={{ ...FIELD_LABEL, marginBottom: 4 }}>Live-datum (op de radio)</div>
                     {/* The client often only knows a month when filling in the
                         form, so the real first live date is fixed here by the
                         team once it is known. */}
@@ -3252,7 +3249,7 @@ export default function DashboardClient({ briefs, readOnly = false }) {
                   setSelected((cur) => (cur && cur.id === updated.id ? { ...cur, ...updated } : cur));
                 }}
               />
-              {!(selected.submittedAt && !selected.scriptsReleasedAt) && !(selected.scriptsReleasedAt && !selected.finalizedAt && !/script_chosen/.test(String(selected.eventLog || ''))) && (() => {
+              {!(selected.submittedAt && !selected.scriptsReleasedAt) && !(selected.scriptsReleasedAt && !selected.finalizedAt && !/script_chosen/.test(String(selected.eventLog || ''))) && !(selected.finalizedAt && scriptCheckState(selected)) && (() => {
                 // Was missing the brief's variations entirely — the client
                 // could always see them on their own overview page and in
                 // the confirmation email, but the dashboard's Script card
