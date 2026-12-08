@@ -515,3 +515,14 @@ test('spot length: 20 seconds holds 46 words, strictly', () => {
   assert.equal(_blocks(46, 47, _est(47), 20), true);   // adding to a too-long script is blocked
   assert.equal(_blocks(52, 50, _est(50), 20), false);  // trimming is always allowed
 });
+
+test('word count ignores anything between brackets (voice tags and notes)', async () => {
+  const { wordCountOf, stripBracketed } = await import('../lib/spotLength.js');
+  assert.equal(wordCountOf('[warm, confident] Een twee drie [fast] vier.'), 4);
+  assert.equal(wordCountOf('Een (zachtjes) twee {pauze} drie <beat> vier'), 4);
+  assert.equal(wordCountOf('[excited, fast]'), 0);
+  assert.equal(wordCountOf('Een [twee\nregels] drie'), 2);
+  assert.equal(wordCountOf('Een [niet gesloten twee drie'), 5); // a stray bracket hides nothing
+  assert.equal(wordCountOf(''), 0);
+  assert.equal(stripBracketed('a [b] c').replace(/\s+/g, ' '), 'a c');
+});
