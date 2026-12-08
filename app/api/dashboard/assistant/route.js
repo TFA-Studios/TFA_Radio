@@ -44,10 +44,11 @@ export async function POST(request) {
     result = await runAssistant(messages, { briefs, userKey, isUnseen: isUnseenBrief });
   } catch (err) {
     console.error('[api/dashboard/assistant] failed:', err && err.message);
-    return NextResponse.json({ error: 'failed', message: 'Dat lukte niet. Probeer het zo nog eens.' }, { status: 502 });
+    return NextResponse.json({ error: 'failed', message: 'Dat lukte niet. Probeer het zo nog eens. (' + String((err && err.message) || 'onbekende fout').slice(0, 160) + ')' }, { status: 502 });
   }
   if (result.error === 'not_configured') return NextResponse.json({ error: 'not_configured', message: 'Karimba staat nog niet aan: er is geen AI-sleutel ingesteld.' }, { status: 503 });
   if (result.error === 'bad_model') return NextResponse.json({ error: 'bad_model', message: 'Het ingestelde model bestaat niet. Controleer ASSISTANT_MODEL in Vercel.' }, { status: 502 });
-  if (result.error) return NextResponse.json({ error: 'failed', message: 'Dat lukte niet. Probeer het zo nog eens.' }, { status: 502 });
+  // Staff-only endpoint, so the real reason is shown: it makes a wrong setting easy to spot.
+  if (result.error) return NextResponse.json({ error: 'failed', message: 'Dat lukte niet. Probeer het zo nog eens.' + (result.detail ? ' (' + result.detail + ')' : '') }, { status: 502 });
   return NextResponse.json({ reply: result.reply });
 }

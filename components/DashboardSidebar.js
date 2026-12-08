@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import SpotFlowLogo from './SpotFlowLogo';
 import PartnerLogoSync from './PartnerLogoSync';
+import KarimbaWidget from './KarimbaWidget';
 
 // Shared producer-dashboard sidebar — single source of truth for the nav
 // links + logout footer, used by every /dashboard/* page instead of each
@@ -49,6 +50,7 @@ export default function DashboardSidebar({ active, unseenCount = 0, role = 'staf
   // Agency logins only get the dashboard (their own briefs) — see lib/access.js.
   const navItems = role === 'agency' ? NAV_ITEMS.filter((i) => i.key === 'dashboard') : NAV_ITEMS;
   return (
+    <>
     <aside
       style={{
         flex: '0 0 240px', background: '#1D1D1D', color: '#FFFFFF', padding: '32px 22px',
@@ -96,6 +98,8 @@ export default function DashboardSidebar({ active, unseenCount = 0, role = 'staf
         <span style={{ fontSize: 12.5, color: '#C9C6BC', whiteSpace: 'nowrap' }}>Account &amp; uitloggen</span>
       </div>
     </aside>
+    {role !== 'agency' && <KarimbaWidget />}
+    </>
   );
 }
 
