@@ -2,6 +2,7 @@ import { listBriefs, listSeenBy } from '../../lib/db';
 import { getViewer, scopeBriefs } from '../../lib/access';
 import { toPublicBrief } from '../../lib/publicBrief';
 import PushBell from '../../components/PushBell';
+import KarimbaPanel from '../../components/KarimbaPanel';
 import DashboardClient from '../../components/DashboardClient';
 import DashboardSidebar, { DASHBOARD_SHELL_STYLES } from '../../components/DashboardSidebar';
 import { isUnseenBrief } from '../../lib/briefState.js';
@@ -36,7 +37,12 @@ export default async function DashboardPage() {
               {unseenCount} nieuwe brief{unseenCount === 1 ? '' : 's'}
             </span>
           )}
-          {!isAgency && <PushBell />}
+          {!isAgency && (
+            <div style={{ marginLeft: 'auto', display: 'flex', gap: 8, alignItems: 'center' }}>
+              <KarimbaPanel />
+              <PushBell />
+            </div>
+          )}
         </header>
         <DashboardClient briefs={shown} readOnly={isAgency} />
       </main>

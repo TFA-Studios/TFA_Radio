@@ -1966,6 +1966,19 @@ export default function DashboardClient({ briefs, readOnly = false }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [readOnly]);
 
+  // Karimba (the assistant panel) asks to open a brief from one of its answers.
+  const openFromEventRef = useRef(null);
+  openFromEventRef.current = (id) => {
+    const found = rows.find((b) => b.id === id);
+    if (found) handleOpenBrief(found);
+  };
+  useEffect(() => {
+    if (readOnly) return undefined;
+    const onOpen = (e) => { if (openFromEventRef.current) openFromEventRef.current(e.detail); };
+    window.addEventListener('tfa-open-brief', onOpen);
+    return () => window.removeEventListener('tfa-open-brief', onOpen);
+  }, [readOnly]);
+
   // Deep link from a push notification: /dashboard?brief=<id> opens that brief.
   const deepLinkDoneRef = useRef(false);
   useEffect(() => {

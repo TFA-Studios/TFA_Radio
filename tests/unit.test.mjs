@@ -515,3 +515,22 @@ test('spot length: 20 seconds holds 46 words, strictly', () => {
   assert.equal(_blocks(46, 47, _est(47), 20), true);   // adding to a too-long script is blocked
   assert.equal(_blocks(52, 50, _est(50), 20), false);  // trimming is always allowed
 });
+
+test('Karimba tools: find, list and details are read-only lookups', async () => {
+  const { runTool } = await import('../lib/assistant.js');
+  const mk = (o) => ({ status: 'todo', hoofdspotLength: '20', eventLog: '[]', ...o });
+  const briefs = [
+    mk({ id: 'a', companyName: 'GetGreener', submittedAt: '2026-12-01T10:00:00Z', updatedAt: '2026-12-01T10:00:00Z', generatedScript: 'een twee drie' }),
+    mk({ id: 'b', companyName: 'Test BV', isTest: true, submittedAt: '2026-12-01T10:00:00Z' }),
+    mk({ id: 'c', companyName: 'Lang BV', submittedAt: '2026-12-01T10:00:00Z', generatedScript: Array(50).fill('woord').join(' ') }),
+  ];
+  const ctx = { briefs, isUnseen: () => false };
+  assert.equal((await runTool('find_brief', { query: 'green' }, ctx)).aantal, 1);
+  assert.equal((await runTool('find_brief', { query: 'test' }, ctx)).aantal, 0); // test briefs stay out
+  const tooLong = await runTool('list_briefs', { filter: 'script_too_long' }, ctx);
+  assert.deepEqual(tooLong.briefs.map((x) => x.id), ['c']);
+  const d = await runTool('brief_details', { id: 'c' }, ctx);
+  assert.equal(d.script.lengte.maxWoorden, 46);
+  assert.equal((await runTool('brief_details', { id: 'zzz' }, ctx)).error, 'Brief niet gevonden');
+  assert.equal((await runTool('list_briefs', { filter: 'nonsense' }, ctx)).error, 'Onbekend filter');
+});

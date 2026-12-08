@@ -98,7 +98,7 @@ export default function PushBell() {
 
   const on = !!sub;
   return (
-    <div ref={boxRef} style={{ position: 'relative', marginLeft: 'auto' }}>
+    <div ref={boxRef} style={{ position: 'relative' }}>
       <button type="button" onClick={() => setOpen((v) => !v)} aria-label="Meldingen" aria-expanded={open}
         style={{ display: 'inline-flex', alignItems: 'center', gap: 7, height: 36, padding: '0 13px', borderRadius: 10, border: '1px solid #D6D2C6', background: on ? '#FFF8DC' : '#fff', color: '#1D1D1D', fontSize: 13.5, fontWeight: 500, cursor: 'pointer', fontFamily: 'inherit' }}>
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" /><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" /></svg>
