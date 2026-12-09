@@ -7,13 +7,21 @@ self.addEventListener('push', (event) => {
   let data = {};
   try { data = event.data ? event.data.json() : {}; } catch (e) { data = { title: 'TFA SpotFlow', body: event.data ? event.data.text() : '' }; }
   const title = data.title || 'TFA SpotFlow';
-  event.waitUntil(self.registration.showNotification(title, {
+  // Keep the app icon's badge right even while the app is closed.
+  const setBadge = (async () => {
+    try {
+      if (typeof data.badge !== 'number' || !self.navigator) return;
+      if (data.badge > 0 && self.navigator.setAppBadge) await self.navigator.setAppBadge(data.badge);
+      else if (self.navigator.clearAppBadge) await self.navigator.clearAppBadge();
+    } catch (e) { /* not supported */ }
+  })();
+  event.waitUntil(Promise.all([setBadge, self.registration.showNotification(title, {
     body: data.body || '',
     icon: '/icons/icon-192.png',
     badge: '/icons/icon-192.png',
     tag: data.tag || undefined, // same tag = replaces the older one instead of stacking
     data: { url: data.url || '/dashboard' },
-  }));
+  })]));
 });
 
 self.addEventListener('notificationclick', (event) => {

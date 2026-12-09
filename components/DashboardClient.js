@@ -9,6 +9,7 @@ import {
   parseVariationInfo, variationInfoLabelFull, safeWebsiteUrl, impressionsShort, audienceLabel, describeGenderSplit, scriptChangesOf, scriptCheckState,
 } from './flowData';
 import AutoTextarea from './AutoTextarea';
+import MailComposer from './MailComposer';
 import BriefingPanel, { ToneCard } from './BriefingPanel';
 import { EmailStatusPanel } from './ProofPanels';
 import { reminderState, agoLabel, daysSince, REMINDER_SHOW_AFTER_DAYS } from '../lib/reminders';
@@ -21,6 +22,7 @@ import { jobState } from '../lib/scriptJobState';
 import { MAX_DRAFTS, MAX_SEND, isSending } from '../lib/scriptProposals.js';
 import { parseJsonArray } from '../lib/jsonArray.js';
 import { isUnseenBrief } from '../lib/briefState.js';
+import { attentionCount as attentionCountOf } from '../lib/attention.js';
 import { AUTO_ARCHIVE_DAYS } from '../lib/autoArchive.js';
 
 const RANGES = [
@@ -945,6 +947,83 @@ function ScriptDraftsPanel({ brief, onUpdated, cardStyle }) {
 // Adds ElevenLabs v4 audio tags (English) to the locked final script, so it can
 // be pasted straight into ElevenLabs. Only shown once the client has confirmed
 // and any script check is done. The approved script itself is never changed.
+// Extra voices on a brief, next to the voice the client chose (a spot with a
+// conversation or background voices often uses more). Staff pick a name from
+// the dropdown or type a new one; a new name is remembered for next time.
+function extraVoiceNames(b) {
+  try { const v = JSON.parse((b && b.extraVoices) || '[]'); return Array.isArray(v) ? v.map((x) => x && x.name).filter(Boolean) : []; } catch (e) { return []; }
+}
+function extraVoiceCount(b) {
+  try { const v = JSON.parse((b && b.extraVoices) || '[]'); return Array.isArray(v) ? v.length : 0; } catch (e) { return 0; }
+}
+
+function ExtraVoices({ brief, poolVoices, PlayBtn, Progress, onUpdated }) {
+  const list = (() => { try { const v = JSON.parse(brief.extraVoices || '[]'); return Array.isArray(v) ? v : []; } catch (e) { return []; } })();
+  const [known, setKnown] = useState([]);
+  const [draft, setDraft] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  useEffect(() => {
+    let cancelled = false;
+    fetch(`/api/dashboard/briefs/${brief.id}/voices`).then((r) => (r.ok ? r.json() : null))
+      .then((d) => { if (d && Array.isArray(d.voices) && !cancelled) setKnown(d.voices); }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [brief.id, list.length]);
+  async function save(next) {
+    setBusy(true); setErr('');
+    try {
+      const res = await fetch(`/api/dashboard/briefs/${brief.id}/voices`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ voices: next }) });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) setErr('Opslaan lukte niet. Probeer het opnieuw.');
+      else { onUpdated({ id: brief.id, extraVoices: data.extraVoices }); setDraft(''); }
+    } catch (e) { setErr('Opslaan lukte niet. Probeer het opnieuw.'); }
+    setBusy(false);
+  }
+  const used = new Set(list.map((v) => String(v.name).toLowerCase()).concat([String(brief.selectedVoiceLabel || '').toLowerCase()]));
+  const options = known.filter((v) => !used.has(String(v.name).toLowerCase()));
+  const add = () => { const name = draft.trim(); if (!name || busy) return; save(list.concat([{ name }])); };
+  return (
+    <div style={{ marginTop: 16, paddingTop: 14, borderTop: '1px dashed #E4E0D2' }}>
+      <div style={{ ...META_TEXT, fontWeight: 600, marginBottom: 8 }}>Extra stemmen</div>
+      {list.map((v) => {
+        const match = poolVoices ? poolVoices.find((x) => x.id === v.id) : null;
+        const pid = 'xv:' + (v.id || v.name);
+        return (
+          <div key={pid} style={{ marginBottom: 8 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+              {match && match.audioUrl && <PlayBtn id={pid} url={match.audioUrl} />}
+              <span style={FIELD_VALUE}>{v.name}</span>
+              <CopyButton text={v.name} />
+              <button type="button" aria-label={'Verwijder ' + v.name} disabled={busy} onClick={() => save(list.filter((x) => x.name !== v.name))}
+                style={{ flex: 'none', border: 0, background: 'transparent', color: '#8A8678', fontSize: 18, lineHeight: 1, cursor: 'pointer', padding: '2px 6px' }}>×</button>
+            </div>
+            <div style={{ marginLeft: match && match.audioUrl ? 44 : 0, maxWidth: 360 }}><Progress id={pid} /></div>
+          </div>
+        );
+      })}
+      <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+        <input
+          list={'xv-' + brief.id}
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } }}
+          placeholder="Kies of typ een naam"
+          aria-label="Naam van extra stem"
+          maxLength={60}
+          style={{ flex: '1 1 180px', minWidth: 0, maxWidth: 260, border: '1px solid #D8D4C8', borderRadius: 8, padding: '7px 10px', fontSize: 13.5, background: '#fff' }}
+        />
+        <datalist id={'xv-' + brief.id}>{options.map((v) => <option key={v.id} value={v.name} />)}</datalist>
+        <button type="button" onClick={add} disabled={busy || !draft.trim()}
+          style={{ border: '1px solid #D8D4C8', background: '#fff', borderRadius: 8, padding: '7px 12px', fontSize: 12.5, fontWeight: 600, cursor: busy || !draft.trim() ? 'default' : 'pointer', opacity: busy || !draft.trim() ? 0.5 : 1, color: '#383209' }}>
+          Toevoegen
+        </button>
+      </div>
+      <div style={{ ...META_TEXT, marginTop: 6 }}>Staat de naam er niet bij? Typ hem gewoon in, hij blijft daarna in de lijst staan.</div>
+      {err && <div role="alert" style={{ color: '#9A2B1F', fontSize: 12, marginTop: 6 }}>{err}</div>}
+    </div>
+  );
+}
+
 function ScriptTagsPanel({ brief, cardStyle, onUpdated }) {
   const saved = (() => { try { return brief.scriptTags ? JSON.parse(brief.scriptTags) : null; } catch (e) { return null; } })();
   const [density, setDensity] = useState('normaal');
@@ -1213,7 +1292,7 @@ function ModalSectionTitle({ children }) {
 //     to act on) is shown full-size and highlighted; anything older is
 //     collapsed into a small "+N eerdere reacties" stack that expands on
 //     hover, so the newest is never buried under a scroll of older notes.
-function FeedbackStack({ feedback }) {
+function FeedbackStack({ feedback, onMail }) {
   const [hovered, setHovered] = useState(false);
   if (!feedback || !feedback.length) return null;
   const ordered = feedback.slice().reverse(); // newest first
@@ -1221,7 +1300,10 @@ function FeedbackStack({ feedback }) {
   const older = ordered.slice(1);
   return (
     <div style={{ marginTop: 6, paddingTop: 6, borderTop: '1px solid #F3F1EA' }}>
-      <div style={{ fontSize: 11, color: '#6B675D', marginBottom: 3 }}>{formatDateTime(latest.createdAt)} · nieuwste</div>
+      <div style={{ fontSize: 11, color: '#6B675D', marginBottom: 3, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+        <span>{formatDateTime(latest.createdAt)} · nieuwste</span>
+        {onMail && <button type="button" onClick={() => onMail(latest.id)} title="Mail de klant, met deze feedback als citaat" style={{ border: '1px solid #D6D2C6', background: '#fff', borderRadius: 6, padding: '2px 9px', fontSize: 11.5, fontWeight: 600, color: '#383209', cursor: 'pointer', fontFamily: 'inherit' }}>Mail de klant hierover</button>}
+      </div>
       <div
         style={{
           fontSize: 12.5, color: '#1D1D1D', lineHeight: 1.55, whiteSpace: 'pre-wrap', fontWeight: 500,
@@ -1316,6 +1398,8 @@ function airDateCell(b, due) {
 export default function DashboardClient({ briefs, readOnly = false }) {
   const router = useRouter();
   const [rows, setRows] = useState(briefs);
+  // The "mail the client with context" dialog (see components/MailComposer.js).
+  const [mailOpen, setMailOpen] = useState(null); // { preselect }
   const [range, setRange] = useState('all');
   const [sortField, setSortField] = useState('updatedAt');
   const [sortDir, setSortDir] = useState('desc');
@@ -1900,12 +1984,7 @@ export default function DashboardClient({ briefs, readOnly = false }) {
   // The tab title and the installed app's badge count what needs THIS
   // person's attention: briefs they have not opened yet, plus scripts waiting
   // to be checked. (Unseen is personal, see lib/seenState.js.)
-  const attentionCount = useMemo(() => {
-    if (readOnly) return 0;
-    const ids = new Set(reviewQueue.map((r) => r.b.id));
-    rows.forEach((b) => { if (!b.archivedAt && !b.isTest && isUnseenBrief(b)) ids.add(b.id); });
-    return ids.size;
-  }, [rows, reviewQueue, readOnly]);
+  const attentionCount = useMemo(() => (readOnly ? 0 : attentionCountOf(rows)), [rows, readOnly]);
   useEffect(() => {
     if (readOnly || typeof document === 'undefined') return undefined;
     const n = attentionCount;
@@ -2189,7 +2268,7 @@ export default function DashboardClient({ briefs, readOnly = false }) {
       cell: (b) => (reviewOverIncludedCap(b) ? `Ja (${INCLUDED_REVISIONS}+)` : 'Nee'),
       cellStyle: (b) => (reviewOverIncludedCap(b) ? { color: '#C2513F', fontWeight: 700 } : { color: '#6B675D' }),
     },
-    { key: 'selectedVoiceLabel', label: 'Stem', cell: (b) => b.selectedVoiceLabel || '—', cellStyle: (b) => ({ color: b.selectedVoiceLabel ? '#1D1D1D' : '#6B675D' }) },
+    { key: 'selectedVoiceLabel', label: 'Stem', cell: (b) => { const n = extraVoiceCount(b); return b.selectedVoiceLabel ? b.selectedVoiceLabel + (n ? ' +' + n : '') : '—'; }, cellStyle: (b) => ({ color: b.selectedVoiceLabel ? '#1D1D1D' : '#6B675D' }) },
     { key: 'tracksCount', label: 'Aantal tracks', cell: (b) => parseSelectedTracks(b).length || '—' },
     {
       key: 'toneOfVoice', label: 'Tone of voice',
@@ -2318,6 +2397,18 @@ export default function DashboardClient({ briefs, readOnly = false }) {
               <div style={{ marginLeft: voiceMatch && voiceMatch.audioUrl ? 44 : 0, maxWidth: 360 }}><Progress id="voice" /></div>
             </div>
           ) : dash}
+          {!readOnly && (
+            <ExtraVoices
+              brief={selected}
+              poolVoices={mediaPool ? mediaPool.voices : null}
+              PlayBtn={PlayBtn}
+              Progress={Progress}
+              onUpdated={(updated) => {
+                setRows((cur) => cur.map((b) => (b.id === updated.id ? { ...b, ...updated } : b)));
+                setSelected((cur) => (cur && cur.id === updated.id ? { ...cur, ...updated } : cur));
+              }}
+            />
+          )}
         </div>
         <div style={{ marginTop: 22, paddingTop: 22, borderTop: '1px solid #ECE9DF' }}>
           <ModalSectionTitle>Muziek</ModalSectionTitle>
@@ -2838,12 +2929,20 @@ export default function DashboardClient({ briefs, readOnly = false }) {
                     <tr key={b.id} className="tfa-dash-row" onClick={() => handleOpenBrief(b)} onKeyDown={(e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) { e.preventDefault(); handleOpenBrief(b); } }} tabIndex={0} aria-label={'Open brief van ' + (b.companyName || 'klant')} style={{ cursor: 'pointer' }}>
                       <td style={{ padding: '11px 16px', fontWeight: 500, color: b.companyName ? '#1D1D1D' : '#6B675D' }}>{b.companyName || 'Nog geen bedrijfsnaam'}</td>
                       <td style={{ padding: '12px 16px' }} onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
-                        {b.selectedVoiceLabel ? (
-                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                            <span style={{ fontWeight: 600 }}>{b.selectedVoiceLabel}</span>
-                            <button type="button" aria-label={'Kopieer stem van ' + (b.companyName || 'klant')} onClick={() => copyText(b.selectedVoiceLabel, b.id + ':voice')} style={copyBtn}>{copied === b.id + ':voice' ? 'Gekopieerd' : 'Kopieer'}</button>
-                          </span>
-                        ) : <span style={{ color: '#6B675D' }}>—</span>}
+                        {(() => {
+                          const extras = extraVoiceNames(b);
+                          if (!b.selectedVoiceLabel && !extras.length) return <span style={{ color: '#6B675D' }}>—</span>;
+                          const all = [b.selectedVoiceLabel].concat(extras).filter(Boolean);
+                          return (
+                            <span style={{ display: 'inline-flex', alignItems: 'flex-start', gap: 8 }}>
+                              <span style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                                {b.selectedVoiceLabel && <span style={{ fontWeight: 600 }}>{b.selectedVoiceLabel}</span>}
+                                {extras.map((n) => <span key={n} style={{ fontWeight: 600, whiteSpace: 'nowrap' }}><span style={{ color: '#8A8678', fontWeight: 500 }}>+ </span>{n}</span>)}
+                              </span>
+                              <button type="button" aria-label={(extras.length ? 'Kopieer stemmen van ' : 'Kopieer stem van ') + (b.companyName || 'klant')} onClick={() => copyText(all.join(', '), b.id + ':voice')} style={copyBtn}>{copied === b.id + ':voice' ? 'Gekopieerd' : (extras.length ? 'Kopieer alle' : 'Kopieer')}</button>
+                            </span>
+                          );
+                        })()}
                       </td>
                       <td style={{ padding: '12px 16px' }} onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
                         {(() => {
@@ -2924,6 +3023,10 @@ export default function DashboardClient({ briefs, readOnly = false }) {
             </div>
           </div>
         </div>
+      )}
+
+      {mailOpen && selected && !readOnly && (
+        <MailComposer key={selected.id} brief={selected} preselect={mailOpen.preselect} onClose={() => setMailOpen(null)} />
       )}
 
       {remindMsg && !selected && (
@@ -3123,7 +3226,7 @@ export default function DashboardClient({ briefs, readOnly = false }) {
                                 <span style={{ fontSize: 11, color: '#6B675D' }}>gedeeld {formatDateTime(r.createdAt)}</span>
                               )}
                             </div>
-                            <FeedbackStack feedback={r.feedback} />
+                            <FeedbackStack feedback={r.feedback} onMail={readOnly ? null : (id) => setMailOpen({ preselect: [id] })} />
                           </div>
                         ))}
                       </div>
@@ -3329,7 +3432,12 @@ export default function DashboardClient({ briefs, readOnly = false }) {
                 <ModalSectionTitle>Contact</ModalSectionTitle>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                   <Field label="Contactpersoon" empty={!selected.contactPerson}>{selected.contactPerson || 'Nog niet opgegeven'}</Field>
-                  <Field label="E-mail" empty={!selected.contactEmail}>{selected.contactEmail || 'Nog niet opgegeven'}</Field>
+                  <Field label="E-mail" empty={!selected.contactEmail}>
+                    {selected.contactEmail || 'Nog niet opgegeven'}
+                    {selected.contactEmail && !readOnly && (
+                      <button type="button" onClick={() => setMailOpen({ preselect: 'latest' })} style={{ marginLeft: 10, border: '1px solid #D6D2C6', background: '#fff', borderRadius: 6, padding: '2px 9px', fontSize: 12, fontWeight: 600, color: '#383209', cursor: 'pointer', fontFamily: 'inherit' }}>Mail met context</button>
+                    )}
+                  </Field>
                   {parseAdditionalContacts(selected).map((c, i) => (
                     <Field key={i} label={c.name || `Extra contact ${i + 1}`} empty={!c.email}>{c.email || 'Nog niet opgegeven'}</Field>
                   ))}

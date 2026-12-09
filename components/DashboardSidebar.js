@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import SpotFlowLogo from './SpotFlowLogo';
 import PartnerLogoSync from './PartnerLogoSync';
+import AppBadge from './AppBadge';
 
 // Shared producer-dashboard sidebar — single source of truth for the nav
 // links + logout footer, used by every /dashboard/* page instead of each
@@ -57,6 +58,7 @@ export default function DashboardSidebar({ active, unseenCount = 0, role = 'staf
       className="tfa-dash-sidebar"
     >
       <PartnerLogoSync logo={partnerLogo} />
+      {role !== 'agency' && <AppBadge />}
       <Link href="/" style={{ textDecoration: 'none' }}>
         <SpotFlowLogo size={24} variant="dark" className="tfa-dash-sidebar-brand" textClassName="tfa-dash-brand-text" />
       </Link>

@@ -526,3 +526,50 @@ test('word count ignores anything between brackets (voice tags and notes)', asyn
   assert.equal(wordCountOf(''), 0);
   assert.equal(stripBracketed('a [b] c').replace(/\s+/g, ' '), 'a c');
 });
+
+test('attention count: unseen briefs plus scripts to check, once each, no tests or archive', async () => {
+  const { attentionCount } = await import('../lib/attention.js');
+  const mk = (o) => ({ status: 'todo', hoofdspotLength: '20', eventLog: '[]', ...o });
+  const seen = '2026-12-02T00:00:00.000Z';
+  const briefs = [
+    mk({ id: 'a', submittedAt: '2026-12-01T10:00:00Z', seenAt: null }),                 // unseen AND to check: counts once
+    mk({ id: 'b', submittedAt: '2026-12-01T10:00:00Z', seenAt: seen }),                  // seen but still to check: counts
+    mk({ id: 'c', submittedAt: '2026-12-01T10:00:00Z', seenAt: seen, scriptsReleasedAt: '2026-12-02T01:00:00Z' }), // waiting on the client, seen: no
+    mk({ id: 'd', submittedAt: '2026-12-01T10:00:00Z', seenAt: null, isTest: true }),    // test: no
+    mk({ id: 'e', submittedAt: '2026-12-01T10:00:00Z', seenAt: null, archivedAt: '2026-12-03T00:00:00Z' }), // archived: no
+  ];
+  assert.equal(attentionCount(briefs), 2);
+});
+
+test('mail context: quoted body, links and the long-body fallback', async () => {
+  const m = await import('../lib/mailContext.js');
+  const items = [
+    { id: 'b', group: 'r2', label: 'Map van 3 dec', at: '3 dec 14:20', text: 'Iets sneller\ngraag' },
+    { id: 'a', group: 'r1', label: 'Map van 1 dec', at: '1 dec 09:10', text: 'Stem te zacht' },
+  ];
+  const body = m.buildMailBody(items, { firstName: 'Piet' });
+  assert.ok(body.startsWith('Hoi Piet,'));
+  assert.ok(body.includes('Map van 3 dec · 3 dec 14:20\n> Iets sneller\n> graag'));
+  assert.ok(body.indexOf('Map van 3 dec') < body.indexOf('Map van 1 dec'));
+  assert.ok(!m.buildMailBody([], {}).includes('Ter herinnering'));
+  assert.deepEqual(m.presetIds(items, 'latest'), ['b']);
+  assert.deepEqual(m.presetIds(items, 'latest_round'), ['b']);
+  assert.deepEqual(m.presetIds(items, 'all'), ['b', 'a']);
+  const short = m.buildMailLink('mailto', { to: 'p@x.nl', cc: 'q@x.nl', subject: 'Re: test', body });
+  assert.ok(short.bodyIncluded && short.url.startsWith('mailto:p@x.nl?') && short.url.includes('cc=q%40x.nl'));
+  const web = m.buildMailLink('web', { to: 'p@x.nl', subject: 'S', body: 'hoi' });
+  assert.ok(web.url.startsWith('https://outlook.office.com/mail/deeplink/compose?to=p%40x.nl'));
+  const long = m.buildMailLink('mailto', { to: 'p@x.nl', subject: 'S', body: 'x'.repeat(3000) });
+  assert.equal(long.bodyIncluded, false);
+  assert.ok(!long.url.includes('body='));
+  const html = m.buildMailHtml(items, { firstName: 'Piet' });
+  assert.ok(html.includes('<blockquote') && html.includes('Iets sneller<br>graag'));
+});
+
+test('extra voices: trims, dedupes, skips the main voice, caps the list', async () => {
+  const { normalizeExtraVoices, MAX_EXTRA_VOICES } = await import('../lib/extraVoices.js');
+  const out = normalizeExtraVoices([{ name: '  Sanne ' }, { name: 'sanne' }, { name: 'Daan', id: 'v1' }, { name: '' }, { name: 'Main' }, null], 'main');
+  assert.deepEqual(out, [{ name: 'Sanne' }, { id: 'v1', name: 'Daan' }]);
+  const many = normalizeExtraVoices(Array.from({ length: 30 }, (_, i) => ({ name: 'V' + i })));
+  assert.equal(many.length, MAX_EXTRA_VOICES);
+});
