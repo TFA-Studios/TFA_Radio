@@ -1231,16 +1231,29 @@ function SentVsClient({ sent, client, sentLabel = 'Wat wij stuurden', clientLabe
   );
 }
 
+// The steps of the script check, newest first, so it is always clear what the
+// latest thing is: what we sent, what the client changed, what we answered.
+const SCRIPT_FLOW_TYPES = ['released', 'script_chosen', 'client_edit', 'script_approved', 'script_changed_after_confirm', 'finalized', 'audit_counter', 'counter_replied', 'counter_accepted', 'audit_approved', 'no_fit'];
+function scriptFlowEvents(brief) {
+  try {
+    const parsed = brief.eventLog ? JSON.parse(brief.eventLog) : [];
+    return Array.isArray(parsed) ? parsed.filter((e) => SCRIPT_FLOW_TYPES.includes(e.type)).reverse() : [];
+  } catch (e) { return []; }
+}
+
 function ScriptAuditPanel({ brief, cardStyle, onUpdated }) {
   const changes = scriptChangesOf(brief);
   const status = brief.scriptAuditStatus || '';
   const [note, setNote] = useState('');
   const mainNow = brief.editedScript !== null && brief.editedScript !== undefined ? brief.editedScript : brief.generatedScript || '';
-  const [counter, setCounter] = useState(mainNow);
+  // A new counter proposal starts from the last one we sent, not from the client's text.
+  const startText = status === 'counter' && brief.scriptCounterText ? brief.scriptCounterText : mainNow;
+  const [counter, setCounter] = useState(startText);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [showCounter, setShowCounter] = useState(false);
-  useEffect(() => { setNote(''); setCounter(mainNow); setShowCounter(false); setError(''); }, [brief.id, brief.scriptAuditStatus]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [confirmApprove, setConfirmApprove] = useState(false);
+  useEffect(() => { setNote(''); setCounter(startText); setShowCounter(false); setConfirmApprove(false); setError(''); }, [brief.id, brief.scriptAuditStatus]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!brief.finalizedAt || (!changes.any && !status)) return null;
 
@@ -1263,16 +1276,9 @@ function ScriptAuditPanel({ brief, cardStyle, onUpdated }) {
       : { t: 'Controleren', tone: 'attention', icon: 'alert' };
   const btn = { border: '1px solid #D8D4C8', background: '#fff', borderRadius: 8, padding: '8px 14px', fontSize: 12.5, fontWeight: 600, cursor: 'pointer' };
 
-  const body = (
-    <div style={{ ...cardStyle, border: '1px solid #ECE9DF', boxShadow: 'none', borderRadius: 12, padding: '20px 22px' }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 6 }}>
-        <div style={{ fontSize: 13, fontWeight: 700 }}>Scriptcontrole</div>
-        <Indicator tone={pill.tone} icon={pill.icon} label={pill.t} />
-      </div>
-      <div style={{ ...META_TEXT, marginBottom: 10 }}>
-        De klant paste het script aan na onze voorstellen en weet dat het pas definitief is na jouw controle.
-      </div>
-
+  const flow = scriptFlowEvents(brief);
+  const comparisonBlock = (
+    <>
       {changes.main && (
         <div style={{ marginBottom: 10 }}>
           <div style={{ fontSize: 13, fontWeight: 500, color: '#1D1D1D', marginBottom: 8, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>Hoofdspot <span style={{ marginLeft: 'auto' }}><LengthChip text={mainNow} brief={brief} /></span></div>
@@ -1294,19 +1300,93 @@ function ScriptAuditPanel({ brief, cardStyle, onUpdated }) {
         );
       })}
 
-      {brief.scriptAuditReply && status === 'pending' && (
-        <div style={{ margin: '0 0 10px', background: '#FBF9EC', border: '1px solid #ECE9DF', borderRadius: 8, padding: '9px 12px', fontSize: 13, lineHeight: 1.5, whiteSpace: 'pre-wrap' }}>
-          <b>Reactie van de klant op ons voorstel:</b> {brief.scriptAuditReply}
-        </div>
-      )}
-      {status === 'counter' && (
-        <div style={{ margin: '0 0 10px', background: '#F6F4EC', border: '1px solid #E3DFD2', borderRadius: 8, padding: '9px 12px', fontSize: 13, lineHeight: 1.5 }}>
-          {brief.scriptAuditNote && <div style={{ whiteSpace: 'pre-wrap' }}><b>Onze toelichting:</b> {brief.scriptAuditNote}</div>}
-          {brief.scriptCounterText && <div style={{ marginTop: 6, whiteSpace: 'pre-wrap' }}><b>Voorgestelde tekst:</b> {brief.scriptCounterText}</div>}
-        </div>
-      )}
+    </>
+  );
+  const body = (
+    <div style={{ ...cardStyle, border: '1px solid #ECE9DF', boxShadow: 'none', borderRadius: 12, padding: '20px 22px' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 6 }}>
+        <div style={{ fontSize: 13, fontWeight: 700 }}>Scriptcontrole</div>
+        <Indicator tone={pill.tone} icon={pill.icon} label={pill.t} />
+      </div>
+      <div style={{ ...META_TEXT, marginBottom: 10 }}>
+        De klant paste het script aan na onze voorstellen en weet dat het pas definitief is na jouw controle.
+      </div>
 
-      {status !== 'approved' && (
+      {/* What happened last comes first. */}
+      {status === 'counter' && (
+        <div style={{ margin: '4px 0 14px', border: '1.5px solid #E6C858', background: '#FFFBEA', borderRadius: 10, padding: '14px 16px' }}>
+          <div style={{ fontSize: 12.5, fontWeight: 700, marginBottom: 2 }}>Laatst naar de klant gestuurd{brief.scriptAuditedAt ? ', op ' + formatDateTime(brief.scriptAuditedAt) : ''}</div>
+          <div style={{ ...META_TEXT, marginBottom: 10 }}>Dit is ons tegenvoorstel. De klant moet hier nog op reageren.</div>
+          {brief.scriptAuditNote && <div style={{ fontSize: 13, lineHeight: 1.5, whiteSpace: 'pre-wrap', marginBottom: 10 }}><b>Onze toelichting:</b> {brief.scriptAuditNote}</div>}
+          {brief.scriptCounterText ? (
+            <GaugeBox text={brief.scriptCounterText} brief={brief}><div style={SCRIPT_BOX}>{brief.scriptCounterText}</div></GaugeBox>
+          ) : <div style={META_TEXT}>Alleen een toelichting, geen voorgestelde tekst.</div>}
+        </div>
+      )}
+      {status === 'pending' && brief.scriptAuditReply && (
+        <div style={{ margin: '4px 0 14px' }}>
+          <div style={{ background: '#FBF9EC', border: '1px solid #ECE9DF', borderRadius: 8, padding: '10px 12px', fontSize: 13, lineHeight: 1.5, whiteSpace: 'pre-wrap' }}>
+            <b>Reactie van de klant op ons voorstel:</b> {brief.scriptAuditReply}
+          </div>
+          {(brief.scriptCounterText || brief.scriptAuditNote) && (
+            <div style={{ marginTop: 8, border: '1px solid #E3DFD2', background: '#F6F4EC', borderRadius: 8, padding: '10px 12px', fontSize: 13, lineHeight: 1.5 }}>
+              <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 4 }}>Ons laatste tegenvoorstel{(scriptFlowEvents(brief).find((e) => e.type === 'audit_counter') || {}).at ? ' (' + formatDateTime(scriptFlowEvents(brief).find((e) => e.type === 'audit_counter').at) + ')' : ''}</div>
+              {brief.scriptAuditNote && <div style={{ whiteSpace: 'pre-wrap' }}>{brief.scriptAuditNote}</div>}
+              {brief.scriptCounterText && <div style={{ marginTop: 6, whiteSpace: 'pre-wrap' }}>{brief.scriptCounterText}</div>}
+            </div>
+          )}
+        </div>
+      )}
+      {flow.length > 1 && (
+        <details style={{ margin: '0 0 12px' }}>
+          <summary style={{ cursor: 'pointer', fontSize: 12.5, fontWeight: 600, color: '#4A473F' }}>Verloop ({flow.length} stappen, nieuwste eerst)</summary>
+          <div style={{ marginTop: 6 }}>
+            {flow.slice(0, 10).map((e, i) => (
+              <div key={e.id || i} style={{ display: 'flex', gap: 10, padding: '5px 0', borderTop: i ? '1px solid #F0EEE6' : 'none', fontSize: 12.5, lineHeight: 1.45, fontWeight: i === 0 ? 600 : 400 }}>
+                <span style={{ flex: 'none', width: 112, color: '#6B675D', fontWeight: 400 }}>{formatShortDateTime(e.at)}</span>
+                <span style={{ flex: 'none', width: 44, fontSize: 10.5, fontWeight: 700, letterSpacing: '.04em', textTransform: 'uppercase', color: e.actor === 'klant' ? '#6B4FA0' : '#6E5410' }}>{e.actor === 'klant' ? 'Klant' : 'TFA'}</span>
+                <span style={{ minWidth: 0 }}>{e.text}</span>
+              </div>
+            ))}
+          </div>
+        </details>
+      )}
+      {status === 'counter' && comparisonBlock ? (
+        <details style={{ margin: '0 0 6px' }}>
+          <summary style={{ cursor: 'pointer', fontSize: 12.5, fontWeight: 600, color: '#4A473F' }}>Eerdere versies: wat wij stuurden en wat de klant maakte</summary>
+          <div style={{ marginTop: 10 }}>{comparisonBlock}</div>
+        </details>
+      ) : comparisonBlock}
+
+      {status === 'counter' && (
+        <div style={{ marginTop: 14 }}>
+          <div style={{ fontSize: 13, fontWeight: 600, color: '#6E5410', display: 'flex', alignItems: 'center', gap: 6 }}>⏳ Wacht op reactie van de klant</div>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginTop: 10 }}>
+            <button type="button" disabled={!!busy} onClick={() => setShowCounter((v) => !v)} style={btn}>Nieuw tegenvoorstel sturen (vervangt het vorige)</button>
+            {!confirmApprove && (
+              <button type="button" disabled={!!busy} onClick={() => setConfirmApprove(true)} style={{ border: 0, background: 'transparent', fontSize: 12.5, fontWeight: 600, color: '#6B675D', textDecoration: 'underline', cursor: 'pointer', padding: '8px 4px' }}>
+                Toch akkoord met de versie van de klant
+              </button>
+            )}
+            {brief.contactEmail && (
+              <a href={'mailto:' + brief.contactEmail + '?subject=' + encodeURIComponent('Je script voor ' + (brief.companyName || 'je commercial'))} style={{ fontSize: 12.5, fontWeight: 600, color: '#383209' }}>
+                Klant direct mailen
+              </a>
+            )}
+          </div>
+          {confirmApprove && (
+            <div style={{ marginTop: 10, border: '1px solid #E3DFD2', background: '#FBF9F2', borderRadius: 8, padding: '10px 12px', fontSize: 13, lineHeight: 1.5 }}>
+              Weet je het zeker? Het tegenvoorstel dat de klant nu heeft, vervalt en de versie van de klant wordt goedgekeurd.
+              <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
+                <button type="button" disabled={!!busy} onClick={() => act({ action: 'approve', notify: true }, 'approve')} style={{ ...btn, background: '#1D1D1D', color: '#fff', border: '1px solid #1D1D1D' }}>{busy === 'approve' ? 'Bezig…' : 'Ja, akkoord en klant laten weten'}</button>
+                <button type="button" disabled={!!busy} onClick={() => act({ action: 'approve', notify: false }, 'approve-quiet')} style={btn}>{busy === 'approve-quiet' ? 'Bezig…' : 'Ja, akkoord (zonder mail)'}</button>
+                <button type="button" disabled={!!busy} onClick={() => setConfirmApprove(false)} style={btn}>Annuleren</button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+      {status !== 'approved' && status !== 'counter' && (
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginTop: 18 }}>
           <button type="button" disabled={!!busy} onClick={() => act({ action: 'approve', notify: true }, 'approve')} style={{ ...btn, background: '#1D1D1D', color: '#fff', border: '1px solid #1D1D1D' }}>
             {busy === 'approve' ? 'Bezig…' : 'Akkoord en klant laten weten'}
