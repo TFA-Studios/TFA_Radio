@@ -57,5 +57,6 @@ export async function PUT(request, { params }) {
       text: resolved.length ? 'Extra stemmen: ' + resolved.map((v) => v.name).join(', ') : 'Extra stemmen verwijderd',
     });
   }
-  return NextResponse.json({ extraVoices: JSON.stringify(resolved) });
+  const fresh = await getBrief(params.id);
+  return NextResponse.json({ extraVoices: JSON.stringify(resolved), eventLog: (fresh && fresh.eventLog) || '[]' });
 }

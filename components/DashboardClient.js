@@ -304,6 +304,7 @@ function HistoryPanel({ brief, cardStyle }) {
                 <div style={{ fontSize: 13, lineHeight: 1.45 }}>
                   <span style={{ fontSize: 10.5, fontWeight: 700, letterSpacing: '.04em', textTransform: 'uppercase', color: a.color, marginRight: 8 }}>{a.label}</span>
                   {e.text}
+                  {e.who && <span style={{ marginLeft: 8, fontSize: 11.5, color: '#8A8678' }}>{e.who}</span>}
                 </div>
                 {e.detail && (
                   <details style={{ marginTop: 4 }} open={openAll}>
@@ -954,6 +955,81 @@ function emailWithBreaks(email) {
   return <span style={{ wordBreak: 'normal', overflowWrap: 'normal' }}>{parts[0]}@<wbr />{parts[1]}</span>;
 }
 
+// Change the MAIN voice of a brief (staff only), with an optional reason that
+// goes into the history. Pick a library voice from the list or type a new name;
+// a new name is remembered in the library (hidden from clients).
+function ChangeVoice({ brief, onUpdated }) {
+  const [open, setOpen] = useState(false);
+  const [known, setKnown] = useState([]);
+  const [name, setName] = useState('');
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  useEffect(() => {
+    if (!open) return undefined;
+    let cancelled = false;
+    fetch(`/api/dashboard/briefs/${brief.id}/voices`).then((r) => (r.ok ? r.json() : null))
+      .then((d) => { if (d && Array.isArray(d.voices) && !cancelled) setKnown(d.voices); }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [open, brief.id]);
+  const current = brief.selectedVoiceLabel || '';
+  const options = known.filter((v) => String(v.name).toLowerCase() !== current.toLowerCase());
+  const unchanged = !name.trim() || name.trim().toLowerCase() === current.toLowerCase();
+  async function save() {
+    if (unchanged || busy) return;
+    setBusy(true); setErr('');
+    try {
+      const picked = known.find((v) => String(v.name).toLowerCase() === name.trim().toLowerCase());
+      const res = await fetch(`/api/dashboard/briefs/${brief.id}/voice`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: name.trim(), voiceId: picked ? picked.id : undefined, reason: reason.trim() }) });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) setErr(data && data.error === 'unchanged' ? 'Dit is al de gekozen stem.' : 'Opslaan lukte niet. Probeer het opnieuw.');
+      else { onUpdated({ id: brief.id, ...data }); setOpen(false); setName(''); setReason(''); }
+    } catch (e) { setErr('Opslaan lukte niet. Probeer het opnieuw.'); }
+    setBusy(false);
+  }
+  if (!open) {
+    return (
+      <button type="button" onClick={() => setOpen(true)} style={{ flex: 'none', border: '1px solid #D8D4C8', background: '#fff', borderRadius: 8, padding: '4px 10px', fontSize: 11.5, fontWeight: 600, cursor: 'pointer', color: '#383209' }}>
+        {current ? 'Wijzig stem' : 'Stem kiezen'}
+      </button>
+    );
+  }
+  return (
+    <div style={{ marginTop: 12, padding: '12px 14px', border: '1px solid #E4E0D2', borderRadius: 10, background: '#FBFAF5', maxWidth: 480 }}>
+      <div style={{ ...META_TEXT, fontWeight: 600, marginBottom: 8 }}>{current ? 'Stem wijzigen' : 'Stem kiezen'}</div>
+      <input
+        list={'cv-' + brief.id}
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        placeholder="Kies of typ de nieuwe stem"
+        aria-label="Nieuwe stem"
+        maxLength={60}
+        style={{ width: '100%', boxSizing: 'border-box', border: '1px solid #D8D4C8', borderRadius: 8, padding: '8px 10px', fontSize: 13.5, background: '#fff' }}
+      />
+      <datalist id={'cv-' + brief.id}>{options.map((v) => <option key={v.id} value={v.name} />)}</datalist>
+      <textarea
+        value={reason}
+        onChange={(e) => setReason(e.target.value)}
+        placeholder="Reden (optioneel), bijv. de klant wilde een warmere stem"
+        aria-label="Reden voor de wijziging"
+        maxLength={600}
+        rows={2}
+        style={{ width: '100%', boxSizing: 'border-box', marginTop: 8, border: '1px solid #D8D4C8', borderRadius: 8, padding: '8px 10px', fontSize: 13, lineHeight: 1.5, background: '#fff', fontFamily: 'inherit', resize: 'vertical' }}
+      />
+      <div style={{ ...META_TEXT, marginTop: 6 }}>Staat de naam er niet bij? Typ hem in, hij blijft daarna in de lijst staan. De klant krijgt hier geen bericht van (in zijn overzicht staat wel de nieuwe stem). De wijziging komt in de historie.</div>
+      {err && <div role="alert" style={{ color: '#9A2B1F', fontSize: 12, marginTop: 6 }}>{err}</div>}
+      <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+        <button type="button" onClick={save} disabled={unchanged || busy} style={{ border: 0, background: '#1D1D1D', color: '#fff', borderRadius: 8, padding: '8px 14px', fontSize: 12.5, fontWeight: 600, cursor: unchanged || busy ? 'default' : 'pointer', opacity: unchanged || busy ? 0.5 : 1 }}>
+          {busy ? 'Bezig…' : 'Stem opslaan'}
+        </button>
+        <button type="button" onClick={() => { setOpen(false); setErr(''); }} disabled={busy} style={{ border: '1px solid #D8D4C8', background: '#fff', borderRadius: 8, padding: '8px 14px', fontSize: 12.5, fontWeight: 600, cursor: 'pointer', color: '#383209' }}>
+          Annuleren
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function extraVoiceNames(b) {
   try { const v = JSON.parse((b && b.extraVoices) || '[]'); return Array.isArray(v) ? v.map((x) => x && x.name).filter(Boolean) : []; } catch (e) { return []; }
 }
@@ -979,7 +1055,7 @@ function ExtraVoices({ brief, poolVoices, PlayBtn, Progress, onUpdated }) {
       const res = await fetch(`/api/dashboard/briefs/${brief.id}/voices`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ voices: next }) });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) setErr('Opslaan lukte niet. Probeer het opnieuw.');
-      else { onUpdated({ id: brief.id, extraVoices: data.extraVoices }); setDraft(''); }
+      else { onUpdated({ id: brief.id, extraVoices: data.extraVoices, ...(data.eventLog ? { eventLog: data.eventLog } : {}) }); setDraft(''); }
     } catch (e) { setErr('Opslaan lukte niet. Probeer het opnieuw.'); }
     setBusy(false);
   }
@@ -2357,6 +2433,10 @@ export default function DashboardClient({ briefs, readOnly = false }) {
     const used = finalTrackOf(selected);
     const multi = tracks.length > 1;
     const dash = <span style={{ color: '#767167' }} aria-label="Nog niet gekozen" role="img">—</span>;
+    const updateSelectedFields = (updated) => {
+      setRows((cur) => cur.map((b) => (b.id === updated.id ? { ...b, ...updated } : b)));
+      setSelected((cur) => (cur && cur.id === updated.id ? { ...cur, ...updated } : cur));
+    };
     const voiceMatch = mediaPool && selected.selectedVoiceId ? mediaPool.voices.find((v) => v.id === selected.selectedVoiceId) : null;
     const trackUrl = (t) => {
       const m = mediaPool ? mediaPool.tracks.find((x) => x.id === t.id) : null;
@@ -2398,8 +2478,9 @@ export default function DashboardClient({ briefs, readOnly = false }) {
                 {!readOnly && <CopyButton text={selected.selectedVoiceLabel} />}
               </div>
               <div style={{ marginLeft: voiceMatch && voiceMatch.audioUrl ? 44 : 0, maxWidth: 360 }}><Progress id="voice" /></div>
+              {!readOnly && <div style={{ marginTop: 8 }}><ChangeVoice brief={selected} onUpdated={updateSelectedFields} /></div>}
             </div>
-          ) : dash}
+          ) : (!readOnly ? <ChangeVoice brief={selected} onUpdated={updateSelectedFields} /> : dash)}
           {!readOnly && (
             <ExtraVoices
               brief={selected}
