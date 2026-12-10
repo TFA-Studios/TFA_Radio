@@ -6,8 +6,7 @@ import StepShell from '../../../../../components/StepShell';
 import Preloader from '../../../../../components/Preloader';
 import useMinDelay from '../../../../../components/useMinDelay';
 import LengthMeter from '../../../../../components/LengthMeter';
-import { lengthLevel, blocksEdit } from '../../../../../lib/lengthLevel';
-import { estimateSeconds, wordCountOf, variationsCountOf, parseVariationScripts, parseVariationInfo, variationInfoLabel } from '../../../../../components/flowData';
+import { estimateSeconds, syllableCountOf, variationsCountOf, parseVariationScripts, parseVariationInfo, variationInfoLabel } from '../../../../../components/flowData';
 import { diffWords, DiffPreview } from '../../../../../components/textDiff';
 
 // Dedicated subpage for reviewing/customizing each requested variation of
@@ -120,10 +119,6 @@ export default function ScriptVariationsPage({ params }) {
   }
 
   function onVarChange(idx, value) {
-    // Too long: removing or swapping words is fine, adding more is not.
-    const oldText = variations[idx] !== undefined ? variations[idx] : scriptText;
-    const nw = wordCountOf((value || '').trim());
-    if (blocksEdit(wordCountOf((oldText || '').trim()), nw, estimateSeconds(nw), target)) return;
     setSavedFlash((f) => (f[idx] ? { ...f, [idx]: false } : f));
     setVariations((current) => {
       const next = current.slice();
@@ -177,10 +172,6 @@ export default function ScriptVariationsPage({ params }) {
   const target = parseInt(spotLength, 10) || 20;
   const variationCount = variationsCountOf(brief);
   const scriptText = brief.editedScript !== null && brief.editedScript !== undefined ? brief.editedScript : (brief.generatedScript || '');
-  const anyTooLong = Array.from({ length: variationCount }).some((_, i) => {
-    const text = variations[i] !== undefined ? variations[i] : scriptText;
-    return lengthLevel(estimateSeconds(wordCountOf((text || '').trim())), target) === 'long';
-  });
 
   return (
     <StepShell
@@ -240,8 +231,7 @@ export default function ScriptVariationsPage({ params }) {
         const idx = activeVarIdx;
         const varText = variations[idx] !== undefined ? variations[idx] : scriptText;
         const varTrimmed = (varText || '').trim();
-        const varWords = wordCountOf(varTrimmed);
-        const varSeconds = estimateSeconds(varWords);
+        const varSeconds = estimateSeconds(syllableCountOf(varTrimmed));
         const varUnchanged = varTrimmed === scriptText.trim();
         const tokens = diffWords(scriptText, varText);
 
@@ -270,7 +260,7 @@ export default function ScriptVariationsPage({ params }) {
               )}
             </div>
             <div style={{ marginTop: 10 }}>
-              <LengthMeter seconds={varSeconds} target={target} words={varWords} />
+              <LengthMeter seconds={varSeconds} target={target} />
             </div>
             {!varUnchanged && (
               <div style={{ marginTop: 16, paddingTop: 16, borderTop: '1px solid #EAE7DE', display: 'flex', justifyContent: 'flex-end' }}>
@@ -289,7 +279,7 @@ export default function ScriptVariationsPage({ params }) {
       })()}
 
       <div style={{ marginTop: 20, paddingTop: 22, borderTop: '1px solid #EAE7DE', display: 'flex', justifyContent: 'flex-end' }}>
-        <button type="button" className="btn-primary" style={{ minWidth: 320, flex: 'none', whiteSpace: 'nowrap', padding: '14px 26px' }} onClick={continueToVoice} disabled={anyTooLong} title={anyTooLong ? 'Een variatie is nog te lang. Kort die eerst in.' : undefined}>
+        <button type="button" className="btn-primary" style={{ minWidth: 320, flex: 'none', whiteSpace: 'nowrap', padding: '14px 26px' }} onClick={continueToVoice}>
           {returnToOverview ? 'Terug naar overzicht' : 'Doorgaan naar de stem'}
         </button>
       </div>

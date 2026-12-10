@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import {
   variationsSummaryLabel, variationsCountOf, parseVariationScripts, parseReviewRounds as parseReviewRoundsOf,
   reviewOverIncludedCap, PRODUCTION_STATUS_LABELS, INCLUDED_REVISIONS, formatRoundLabel, formatDateTime, formatShortDateTime,
-  formatAirDate, deliveryDeadlineMeta, estimateSeconds, wordCountOf, targetWordCount, TONE_LABELS, finalTrackOf, agencyNameOf, agencyContactEmailOf,
+  formatAirDate, deliveryDeadlineMeta, estimateSeconds, syllableCountOf, targetSyllables, TONE_LABELS, finalTrackOf, agencyNameOf, agencyContactEmailOf,
   parseVariationInfo, variationInfoLabelFull, safeWebsiteUrl, impressionsShort, audienceLabel, describeGenderSplit, scriptChangesOf, scriptCheckState,
 } from './flowData';
 import AutoTextarea from './AutoTextarea';
@@ -78,7 +78,8 @@ const STAT_TILE_DEFS = [
   { key: 'todo', label: 'To-do', color: STATUS_META.todo.color, filterFn: (b) => (b.status || 'todo') === 'todo' },
   { key: 'pending_customer', label: 'Wacht op klant', color: STATUS_META.pending_customer.color, filterFn: (b) => b.status === 'pending_customer' },
   { key: 'in_progress', label: 'In behandeling', color: STATUS_META.in_progress.color, filterFn: (b) => b.status === 'in_progress' },
-  { key: 'done', label: 'Klaar', color: STATUS_META.done.color, filterFn: (b) => b.status === 'done' },
+  // This tile mirrors the "Afgerond" table below the main table (delivered briefs): same number, and clicking it jumps to that table.
+  { key: 'done', label: 'Afgerond', color: STATUS_META.done.color, filterFn: (b) => b.status === 'done' },
   {
     // The gap between the two tiles above, made explicit rather than making
     // a producer do the subtraction themselves: approved by the client, but
@@ -328,35 +329,24 @@ function HistoryPanel({ brief, cardStyle }) {
 // True when the script the client currently has (main or any variation) is
 // longer than the booked spot allows.
 function scriptTooLong(b) {
-  const max = targetWordCount(parseInt(b.hoofdspotLength, 10) || 20);
+  const max = targetSyllables(parseInt(b.hoofdspotLength, 10) || 20);
   const main = b.editedScript !== null && b.editedScript !== undefined ? b.editedScript : b.generatedScript || '';
-  if (wordCountOf((main || '').trim()) > max) return true;
-  return parseJsonArray(b.variationScripts).some((v) => wordCountOf((v || '').trim()) > max);
+  if (syllableCountOf((main || '').trim()) > max) return true;
+  return parseJsonArray(b.variationScripts).some((v) => syllableCountOf((v || '').trim()) > max);
 }
 
 // Quiet length hint: nothing at all while the script fits. Only when it is
 // over the booked spot length does a small red note appear.
 function LengthChip({ text, brief }) {
   const target = parseInt(brief && brief.hoofdspotLength, 10) || 20;
-  const words = wordCountOf((text || '').trim());
-  const max = targetWordCount(target);
-  if (words <= max) return null;
+  const syl = syllableCountOf((text || '').trim());
+  const max = targetSyllables(target);
+  if (syl <= max) return null;
   return (
-    <span title={'Geschat ' + estimateSeconds(words).toFixed(1) + ' seconden van ' + target} style={{ fontSize: 12, fontWeight: 600, borderRadius: 6, padding: '2px 8px', lineHeight: 1.4, color: '#8E2F20', background: '#F6DDD7' }}>
-      {words - max} {words - max === 1 ? 'woord' : 'woorden'} te lang
+    <span title={'Geschat ' + estimateSeconds(syl).toFixed(1) + ' seconden van ' + target} style={{ fontSize: 12, fontWeight: 600, borderRadius: 6, padding: '2px 8px', lineHeight: 1.4, color: '#8E2F20', background: '#F6DDD7' }}>
+      {syl - max} {syl - max === 1 ? 'lettergreep' : 'lettergrepen'} te lang
     </span>
   );
-}
-
-// Live length hint for the producer, deliberately quiet: no bar and no tags
-// while the script fits. (The slim gauge next to each script box shows the
-// length at a glance; this adds one red line only when it is too long.)
-function StaffMeter({ text, brief }) {
-  const target = parseInt(brief && brief.hoofdspotLength, 10) || 20;
-  const words = wordCountOf((text || '').trim());
-  const max = targetWordCount(target);
-  if (words <= max) return null;
-  return <div role="status" style={{ marginTop: 6, fontSize: 12.5, fontWeight: 500, color: '#B03A2A' }}>⚠ {words - max} {words - max === 1 ? 'woord' : 'woorden'} te veel voor {target} seconden ({estimateSeconds(words).toFixed(1)}″). Kort in voordat je dit vrijgeeft.</div>;
 }
 
 // A slim vertical gauge on the right edge of a script box: it fills as the
@@ -364,22 +354,22 @@ function StaffMeter({ text, brief }) {
 // Hover for the exact words and seconds.
 function GaugeBox({ text, brief, children }) {
   const target = parseInt(brief && brief.hoofdspotLength, 10) || 20;
-  const words = wordCountOf((text || '').trim());
-  const max = targetWordCount(target);
-  const over = words > max;
-  const pct = Math.min(words / max, 1.25) / 1.25 * 100;
+  const syl = syllableCountOf((text || '').trim());
+  const max = targetSyllables(target);
+  const over = syl > max;
+  const pct = Math.min(syl / max, 1.25) / 1.25 * 100;
   return (
     <div style={{ position: 'relative' }}>
       {/* The "too long" tag sits in the top right corner, right above the gauge it belongs to, so it never pushes the title or the variation description around. */}
       {over && (
-        <span title={'Geschat ' + estimateSeconds(words).toFixed(1) + ' seconden van ' + target} style={{ position: 'absolute', right: 0, top: -27, fontSize: 12, fontWeight: 600, borderRadius: 6, padding: '2px 8px', lineHeight: 1.4, color: '#8E2F20', background: '#F6DDD7', whiteSpace: 'nowrap' }}>
-          {words - max} {words - max === 1 ? 'woord' : 'woorden'} te lang
+        <span title={'Geschat ' + estimateSeconds(syl).toFixed(1) + ' seconden van ' + target} style={{ position: 'absolute', right: 0, top: -27, fontSize: 12, fontWeight: 600, borderRadius: 6, padding: '2px 8px', lineHeight: 1.4, color: '#8E2F20', background: '#F6DDD7', whiteSpace: 'nowrap' }}>
+          {syl - max} {syl - max === 1 ? 'lettergreep' : 'lettergrepen'} te lang
         </span>
       )}
       <div style={{ display: 'flex', gap: 8, alignItems: 'stretch' }}>
         {/* column flex: the box fills the full height, no stray baseline gap below it, so the gauge lines up with its top and bottom edge */}
         <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>{children}</div>
-        <div title={words + '/' + max + ' woorden · ' + estimateSeconds(words).toFixed(1) + '″ van ' + target + '″'} aria-label={words + ' van ' + max + ' woorden'}
+        <div title={syl + '/' + max + ' lettergrepen · ' + estimateSeconds(syl).toFixed(1) + '″ van ' + target + '″'} aria-label={syl + ' van ' + max + ' lettergrepen'}
           style={{ flex: 'none', width: 5, borderRadius: 3, background: over ? '#F3D9D3' : '#E7E4D8', position: 'relative', overflow: 'hidden' }}>
           <div style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: pct + '%', background: over ? '#C2513F' : '#A9C9B4', borderRadius: 3, transition: 'height .15s ease' }} />
           <div aria-hidden="true" style={{ position: 'absolute', left: 0, right: 0, bottom: (100 / 1.25) + '%', height: 1.5, background: '#1D1D1D', opacity: 0.45 }} />
@@ -654,8 +644,11 @@ function ScriptDraftsPanel({ brief, onUpdated, cardStyle }) {
           <div style={{ fontSize: 12.5, color: '#5C5850', marginBottom: 6, lineHeight: 1.5 }}>
             Script van het agentschap (of zelf geschreven)? Plak het hier, dan krijgt de klant dat als enig voorstel.
           </div>
-          <AutoTextarea minHeight={150} style={taStyle} value={ownScript} onChange={(e) => setOwnScript(e.target.value)} placeholder="Plak hier het script" />
-              <StaffMeter text={ownScript} brief={brief} />
+          <div style={{ paddingTop: 22 }}>
+            <GaugeBox text={ownScript} brief={brief}>
+              <AutoTextarea minHeight={150} style={taStyle} value={ownScript} onChange={(e) => setOwnScript(e.target.value)} placeholder="Plak hier het script" />
+            </GaugeBox>
+          </div>
           {Array.from({ length: varCount }).map((_, i) => (
             <div key={i}>
               <div style={{ fontSize: 11, color: '#6B675D', margin: '8px 0 4px' }}>
@@ -881,8 +874,11 @@ function ScriptDraftsPanel({ brief, onUpdated, cardStyle }) {
               )}
               {newMode === 'own' && (
                 <div style={{ marginTop: 12 }}>
-                  <AutoTextarea minHeight={130} style={taStyle} value={newOwn} onChange={(e) => setNewOwn(e.target.value)} placeholder="Plak of schrijf hier het script (hoofdspot)" />
-                  <StaffMeter text={newOwn} brief={brief} />
+                  <div style={{ paddingTop: 22 }}>
+                    <GaugeBox text={newOwn} brief={brief}>
+                      <AutoTextarea minHeight={130} style={taStyle} value={newOwn} onChange={(e) => setNewOwn(e.target.value)} placeholder="Plak of schrijf hier het script (hoofdspot)" />
+                    </GaugeBox>
+                  </div>
                   {Array.from({ length: varCount }).map((_, vi) => (
                     <div key={vi}>
                       <div style={{ fontSize: 11.5, color: '#5C5850', margin: '8px 0 4px' }}>
@@ -950,6 +946,14 @@ function ScriptDraftsPanel({ brief, onUpdated, cardStyle }) {
 // Extra voices on a brief, next to the voice the client chose (a spot with a
 // conversation or background voices often uses more). Staff pick a name from
 // the dropdown or type a new one; a new name is remembered for next time.
+// An e-mail address that may only wrap right after the "@", never in the
+// middle of the name or the domain (so ".nl" never ends up on its own line).
+function emailWithBreaks(email) {
+  const parts = String(email).split('@');
+  if (parts.length !== 2) return email;
+  return <span style={{ wordBreak: 'normal', overflowWrap: 'normal' }}>{parts[0]}@<wbr />{parts[1]}</span>;
+}
+
 function extraVoiceNames(b) {
   try { const v = JSON.parse((b && b.extraVoices) || '[]'); return Array.isArray(v) ? v.map((x) => x && x.name).filter(Boolean) : []; } catch (e) { return []; }
 }
@@ -1247,8 +1251,7 @@ function ScriptAuditPanel({ brief, cardStyle, onUpdated }) {
           <div style={{ fontSize: 12, color: '#5C5850', marginBottom: 4 }}>Toelichting aan de klant</div>
           <textarea value={note} onChange={(e) => setNote(e.target.value)} maxLength={1500} placeholder="Bijv. de zin over de prijs past niet in 20 seconden, daarom stellen we dit voor" style={{ width: '100%', minHeight: 60, fontSize: 13, lineHeight: 1.5, padding: '8px 10px', border: '1px solid #DAD6C8', borderRadius: 8, fontFamily: 'inherit', boxSizing: 'border-box' }} />
           <div style={{ fontSize: 12, color: '#5C5850', margin: '8px 0 4px' }}>Voorgestelde tekst (optioneel, de klant kan die met één klik overnemen)</div>
-          <textarea value={counter} onChange={(e) => setCounter(e.target.value)} maxLength={4000} style={{ width: '100%', minHeight: 90, fontSize: 13, lineHeight: 1.55, padding: '8px 10px', border: '1px solid #DAD6C8', borderRadius: 8, fontFamily: 'inherit', boxSizing: 'border-box' }} />
-          <StaffMeter text={counter} brief={brief} />
+          <div style={{ paddingTop: 22 }}><GaugeBox text={counter} brief={brief}><textarea value={counter} onChange={(e) => setCounter(e.target.value)} maxLength={4000} style={{ width: '100%', minHeight: 90, fontSize: 13, lineHeight: 1.55, padding: '8px 10px', border: '1px solid #DAD6C8', borderRadius: 8, fontFamily: 'inherit', boxSizing: 'border-box' }} /></GaugeBox></div>
           <div style={{ marginTop: 8 }}>
             <button
               type="button"
@@ -2478,8 +2481,10 @@ export default function DashboardClient({ briefs, readOnly = false }) {
   const stats = useMemo(() => {
     const byTile = {};
     for (const tile of STAT_TILE_DEFS) byTile[tile.key] = filtered.filter(tile.filterFn).length;
+    // The "Afgerond" tile is the number in the Afgerond table (delivered briefs), not a filter on the main table.
+    byTile.done = doneRows.length;
     return { total: filtered.length, ...byTile };
-  }, [filtered]);
+  }, [filtered, doneRows]);
 
   function toggleSort(field) {
     if (sortField === field) {
@@ -2667,7 +2672,7 @@ export default function DashboardClient({ briefs, readOnly = false }) {
             — see the glow-on-hover .tfa-stat-tile CSS below) and as a live
             count of exactly what it filters to. */}
         {STAT_TILE_DEFS.filter((t) => visibleStatTiles.includes(t.key)).map((t) => (
-          <button key={t.key} type="button" onClick={() => toggleStatTile(t.key)} style={tileStyle(t.key)} className="tfa-stat-tile">
+          <button key={t.key} type="button" onClick={() => { if (t.key === 'done') { const el = document.getElementById('tfa-done-title'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; } toggleStatTile(t.key); }} style={tileStyle(t.key)} className="tfa-stat-tile">
             <div className="tfa-stat-label" style={{ fontSize: 12.5, color: '#5C5850', display: 'flex', alignItems: 'center', gap: 7 }}>
               <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: 999, background: t.color, flex: 'none' }} />{t.label}
             </div>
@@ -2934,10 +2939,9 @@ export default function DashboardClient({ briefs, readOnly = false }) {
                           if (!b.selectedVoiceLabel && !extras.length) return <span style={{ color: '#6B675D' }}>—</span>;
                           const all = [b.selectedVoiceLabel].concat(extras).filter(Boolean);
                           return (
-                            <span style={{ display: 'inline-flex', alignItems: 'flex-start', gap: 8 }}>
-                              <span style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                                {b.selectedVoiceLabel && <span style={{ fontWeight: 600 }}>{b.selectedVoiceLabel}</span>}
-                                {extras.map((n) => <span key={n} style={{ fontWeight: 600, whiteSpace: 'nowrap' }}><span style={{ color: '#8A8678', fontWeight: 500 }}>+ </span>{n}</span>)}
+                            <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 14 }}>
+                              <span style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                                {all.map((n) => <span key={n} style={{ fontWeight: 600, whiteSpace: 'nowrap' }}>{n}</span>)}
                               </span>
                               <button type="button" aria-label={(extras.length ? 'Kopieer stemmen van ' : 'Kopieer stem van ') + (b.companyName || 'klant')} onClick={() => copyText(all.join(', '), b.id + ':voice')} style={copyBtn}>{copied === b.id + ':voice' ? 'Gekopieerd' : (extras.length ? 'Kopieer alle' : 'Kopieer')}</button>
                             </span>
@@ -2951,7 +2955,7 @@ export default function DashboardClient({ briefs, readOnly = false }) {
                           if (!tracks.length) return <span style={{ color: '#6B675D' }}>—</span>;
                           if (used) {
                             return (
-                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                              <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 14 }}>
                                 <span style={{ fontWeight: 600 }}>{trackText(used)}</span>
                                 <button type="button" aria-label={'Kopieer muziek van ' + (b.companyName || 'klant')} onClick={() => copyText(trackText(used), b.id + ':music')} style={copyBtn}>{copied === b.id + ':music' ? 'Gekopieerd' : 'Kopieer'}</button>
                               </span>
@@ -2974,7 +2978,7 @@ export default function DashboardClient({ briefs, readOnly = false }) {
                       <td style={{ padding: '12px 16px' }}>{agencyNameOf(b)}</td>
                       <td style={{ padding: '12px 16px', whiteSpace: 'nowrap' }}>{b.hoofdspotLength || '20'}″{variationsSummaryLabel(b)}</td>
                       <td style={{ padding: '12px 16px', whiteSpace: 'nowrap' }}>{fmtDay(b.deliveredAt)}</td>
-                      <td style={{ padding: '12px 16px', color: '#5C5850', overflowWrap: 'anywhere' }}>{b.deliveryRecipientEmail || '—'}</td>
+                      <td style={{ padding: '12px 16px', color: '#5C5850' }}>{b.deliveryRecipientEmail ? emailWithBreaks(b.deliveryRecipientEmail) : '—'}</td>
                       <td style={{ padding: '12px 16px', whiteSpace: 'nowrap' }} onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
                         <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
                           <input type="checkbox" checked={!!b.invoicedAt} disabled={invoiceBusy} onChange={(e) => handleInvoiced([b.id], e.target.checked)} aria-label={'Gefactureerd: ' + (b.companyName || 'klant')} />

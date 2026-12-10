@@ -345,7 +345,7 @@ export function deliveryDeadlineMeta(brief, status) {
 }
 
 // Length maths lives in lib/spotLength.js (one source of truth).
-export { estimateSeconds, wordCountOf, targetWordCount } from '../lib/spotLength.js';
+export { estimateSeconds, wordCountOf, targetWordCount, syllableCountOf, targetSyllables } from '../lib/spotLength.js';
 
 // What the client changed in the scripts after TFA's proposals: the main
 // script (editedScript differs from the proposal) and/or variation texts that

@@ -167,14 +167,11 @@ test('indicators: script and production stages are separate and consistent', asy
   assert.equal(productionIndicator({ productionStatus: 'in_revision' }).tone, 'attention');
   assert.equal(productionIndicator({ productionStatus: 'approved', deliveredAt: 'd' }).label, 'Geleverd');
 });
-test('lengthLevel: strict ok / long and edit blocking', async () => {
-  const { lengthLevel, blocksEdit } = await import('../lib/lengthLevel.js');
+test('lengthLevel: strict ok / long', async () => {
+  const { lengthLevel } = await import('../lib/lengthLevel.js');
   assert.equal(lengthLevel(20, 20), 'ok');
   assert.equal(lengthLevel(20.5, 20), 'long');
   assert.equal(lengthLevel(26, 20), 'long');
-  assert.equal(blocksEdit(60, 62, 26, 20), true);
-  assert.equal(blocksEdit(60, 58, 26, 20), false);
-  assert.equal(blocksEdit(40, 42, 18, 20), false);
 });
 test('splitVoices: recommended first, rest ordered by age closeness then gender', async () => {
   const { splitVoices } = await import('../lib/voiceMatch.js');
@@ -504,16 +501,28 @@ test('push categories are per device', () => {
   assert.equal(wantsCategory({ categories: '' }, 'check'), false);
 });
 
-import { targetWordCount as _twc, estimateSeconds as _est } from '../lib/spotLength.js';
-import { lengthLevel as _lvl, blocksEdit as _blocks } from '../lib/lengthLevel.js';
+import { targetWordCount as _twc, targetSyllables as _tsy, syllableCountOf as _syl, estimateSeconds as _est } from '../lib/spotLength.js';
+import { lengthLevel as _lvl } from '../lib/lengthLevel.js';
 
-test('spot length: 20 seconds holds 46 words, strictly', () => {
+test('spot length: 20 seconds holds 92 syllables (about 46 words), strictly', () => {
+  assert.equal(_tsy(20), 92);
+  assert.equal(_tsy(30), 138);
+  assert.equal(_tsy(10), 46);
   assert.equal(_twc(20), 46);
-  assert.equal(_twc(30), 69);
-  assert.equal(_lvl(_est(46), 20), 'ok');
-  assert.equal(_lvl(_est(47), 20), 'long');
-  assert.equal(_blocks(46, 47, _est(47), 20), true);   // adding to a too-long script is blocked
-  assert.equal(_blocks(52, 50, _est(50), 20), false);  // trimming is always allowed
+  assert.equal(_lvl(_est(92), 20), 'ok');
+  assert.equal(_lvl(_est(93), 20), 'long');
+});
+
+test('syllables: Dutch vowel groups, abbreviations, web addresses, brackets', () => {
+  assert.equal(_syl('ja'), 1);
+  assert.equal(_syl('vierhonderdvijftig'), 5);
+  assert.equal(_syl('Roetgerink'), 3);
+  assert.equal(_syl('PVT'), 3);                          // spelled out
+  assert.equal(_syl('roetgerink.nl'), 3 + 1 + 2);        // naam punt nl
+  assert.equal(_syl('[warm, fast] ja'), 1);              // tags are not spoken
+  assert.equal(_syl(''), 0);
+  // a long-word script counts heavier than a short-word script of equal word count
+  assert.ok(_syl('installatiemogelijkheden verduurzamingsadvies') > _syl('ik wil nu een deal met jou'));
 });
 
 test('word count ignores anything between brackets (voice tags and notes)', async () => {
@@ -572,4 +581,11 @@ test('extra voices: trims, dedupes, skips the main voice, caps the list', async 
   assert.deepEqual(out, [{ name: 'Sanne' }, { id: 'v1', name: 'Daan' }]);
   const many = normalizeExtraVoices(Array.from({ length: 30 }, (_, i) => ({ name: 'V' + i })));
   assert.equal(many.length, MAX_EXTRA_VOICES);
+});
+
+test('voices used on a brief: main plus extras, by name, no duplicates', async () => {
+  const { voiceNamesOf } = await import('../lib/extraVoices.js');
+  assert.deepEqual(voiceNamesOf({ selectedVoiceId: 'v1', selectedVoiceLabel: 'Sanne', extraVoices: JSON.stringify([{ name: 'Marloes' }, { id: 'x', name: 'sanne' }]) }), ['Sanne', 'Marloes']);
+  assert.deepEqual(voiceNamesOf({ extraVoices: JSON.stringify([{ name: 'Daan' }]) }), ['Daan']);
+  assert.deepEqual(voiceNamesOf({}), []);
 });

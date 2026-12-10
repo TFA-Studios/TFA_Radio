@@ -6,8 +6,7 @@ import StepShell from '../../../../components/StepShell';
 import Preloader from '../../../../components/Preloader';
 import useMinDelay from '../../../../components/useMinDelay';
 import LengthMeter from '../../../../components/LengthMeter';
-import { lengthLevel, blocksEdit } from '../../../../lib/lengthLevel';
-import { TONE_LABELS, estimateSeconds, wordCountOf, variationsCountOf, briefStageOf } from '../../../../components/flowData';
+import { TONE_LABELS, estimateSeconds, syllableCountOf, variationsCountOf, briefStageOf } from '../../../../components/flowData';
 import { parseJsonArray } from '../../../../lib/jsonArray.js';
 
 const DEFAULT_DISCLAIMER = 'Nog geen verplichte tekst ontvangen, deze verschijnt hier zodra ingevuld in de brief.';
@@ -164,10 +163,6 @@ export default function ScriptPage({ params }) {
   }
 
   function onScriptChange(e) {
-    // Too long: removing or swapping words is fine, adding more is not.
-    const nextText = e.target.value;
-    const nextWords = wordCountOf(nextText.trim());
-    if (blocksEdit(wordCountOf((scriptText || '').trim()), nextWords, estimateSeconds(nextWords), target)) return;
     setScriptSavedFlash(false);
     setScriptText(e.target.value);
     scheduleScriptSave(e.target.value);
@@ -267,9 +262,7 @@ export default function ScriptPage({ params }) {
   const activeVersionId = (history.find((h) => h.createdAt === brief.scriptGeneratedAt) || {}).id || null;
 
   const trimmed = (scriptText || '').trim();
-  const words = wordCountOf(trimmed);
-  const seconds = estimateSeconds(words);
-  const tooLong = lengthLevel(seconds, target) === 'long';
+  const seconds = estimateSeconds(syllableCountOf(trimmed));
   const unchanged = trimmed === generatedText.trim();
 
   // The big button only ever means "approve and go on" (it also keeps any
@@ -444,7 +437,7 @@ export default function ScriptPage({ params }) {
           </button>
         </div>
         <div style={{ marginTop: 12 }}>
-          <LengthMeter seconds={seconds} target={target} words={words} />
+          <LengthMeter seconds={seconds} target={target} />
         </div>
       </div>
 
@@ -459,7 +452,7 @@ export default function ScriptPage({ params }) {
             ↺ Terugzetten naar het voorstel
           </button>
         )}
-        <button type="button" className="btn-primary" disabled={!hasGenerated || tooLong} title={tooLong ? 'Het script is te lang: haal eerst woorden weg' : undefined} onClick={approveAndContinue}>{approveLabel}</button>
+        <button type="button" className="btn-primary" disabled={!hasGenerated} onClick={approveAndContinue}>{approveLabel}</button>
       </div>
 
       <p style={{ marginTop: 20, fontSize: 11.5, color: '#6B675D', lineHeight: 1.5 }}>

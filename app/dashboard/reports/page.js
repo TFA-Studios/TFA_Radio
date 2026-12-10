@@ -245,7 +245,7 @@ export default async function ReportsPage({ searchParams }) {
           <BreakdownCard title="Meest gekozen playlists" rows={report.topPlaylists} emptyLabel="Nog geen muziek gekozen." />
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14, marginBottom: 14 }} className="tfa-reports-grid">
-          <BreakdownCard title="Meest gekozen stemmen" rows={report.topVoices} emptyLabel="Nog geen stem gekozen." />
+          <BreakdownCard title="Meest gebruikte stemmen (hoofdstem en extra stemmen)" rows={report.topVoices} emptyLabel="Nog geen stem gebruikt." />
           <ToneLinksTable rows={report.toneLinks} />
         </div>
       </main>
