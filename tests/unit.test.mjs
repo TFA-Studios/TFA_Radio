@@ -521,6 +521,13 @@ test('syllables: Dutch vowel groups, abbreviations, web addresses, brackets', ()
   assert.equal(_syl('roetgerink.nl'), 3 + 1 + 2);        // naam punt nl
   assert.equal(_syl('[warm, fast] ja'), 1);              // tags are not spoken
   assert.equal(_syl(''), 0);
+  // numbers are spoken as Dutch words, not counted digit by digit
+  assert.equal(_syl('40.000'), 4);        // veertigduizend
+  assert.equal(_syl('1784'), 7);          // zeventien vierentachtig (years are said in two halves)
+  assert.equal(_syl('2026'), 6);          // twintig zesentwintig
+  assert.equal(_syl('1900'), 5);          // negentienhonderd
+  assert.ok(_syl('1250 euro') > _syl('1250') + _syl('euro')); // an amount is not read as a year
+  assert.equal(_syl('100'), 2);
   // a long-word script counts heavier than a short-word script of equal word count
   assert.ok(_syl('installatiemogelijkheden verduurzamingsadvies') > _syl('ik wil nu een deal met jou'));
 });
