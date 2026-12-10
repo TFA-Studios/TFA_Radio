@@ -343,8 +343,8 @@ function LengthChip({ text, brief }) {
   const max = targetSyllables(target);
   if (syl <= max) return null;
   return (
-    <span title={'Geschat ' + estimateSeconds(syl).toFixed(1) + ' seconden van ' + target} style={{ fontSize: 12, fontWeight: 600, borderRadius: 6, padding: '2px 8px', lineHeight: 1.4, color: '#8E2F20', background: '#F6DDD7' }}>
-      {syl - max} {syl - max === 1 ? 'lettergreep' : 'lettergrepen'} te lang
+    <span title={syl + '/' + max + ' lettergrepen · geschat ' + estimateSeconds(syl).toFixed(1) + '″ van ' + target + '″'} style={{ fontSize: 12, fontWeight: 600, borderRadius: 6, padding: '2px 8px', lineHeight: 1.4, color: '#8E2F20', background: '#F6DDD7' }}>
+      ca. {(estimateSeconds(syl) - target).toFixed(1)}″ te lang
     </span>
   );
 }
@@ -362,8 +362,8 @@ function GaugeBox({ text, brief, children }) {
     <div style={{ position: 'relative' }}>
       {/* The "too long" tag sits in the top right corner, right above the gauge it belongs to, so it never pushes the title or the variation description around. */}
       {over && (
-        <span title={'Geschat ' + estimateSeconds(syl).toFixed(1) + ' seconden van ' + target} style={{ position: 'absolute', right: 0, top: -27, fontSize: 12, fontWeight: 600, borderRadius: 6, padding: '2px 8px', lineHeight: 1.4, color: '#8E2F20', background: '#F6DDD7', whiteSpace: 'nowrap' }}>
-          {syl - max} {syl - max === 1 ? 'lettergreep' : 'lettergrepen'} te lang
+        <span title={syl + '/' + max + ' lettergrepen · geschat ' + estimateSeconds(syl).toFixed(1) + '″ van ' + target + '″'} style={{ position: 'absolute', right: 0, top: -27, fontSize: 12, fontWeight: 600, borderRadius: 6, padding: '2px 8px', lineHeight: 1.4, color: '#8E2F20', background: '#F6DDD7', whiteSpace: 'nowrap' }}>
+          ca. {(estimateSeconds(syl) - target).toFixed(1)}″ te lang
         </span>
       )}
       <div style={{ display: 'flex', gap: 8, alignItems: 'stretch' }}>
