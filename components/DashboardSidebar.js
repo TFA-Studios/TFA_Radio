@@ -2,6 +2,7 @@ import Link from 'next/link';
 import SpotFlowLogo from './SpotFlowLogo';
 import PartnerLogoSync from './PartnerLogoSync';
 import AppBadge from './AppBadge';
+import { isOwner } from '../lib/access';
 
 // Shared producer-dashboard sidebar — single source of truth for the nav
 // links + logout footer, used by every /dashboard/* page instead of each
@@ -15,6 +16,8 @@ const NAV_ITEMS = [
   { key: 'agencies', href: '/dashboard/agencies', label: 'Agentschappen' },
   { key: 'prompt', href: '/dashboard/prompt', label: 'AI-prompt' },
   { key: 'reports', href: '/dashboard/reports', label: 'Rapporten' },
+  // Owner only (see lib/owner.js); nobody else gets this item.
+  { key: 'newsletters', href: '/dashboard/newsletters', label: 'Nieuwsbrieven', ownerOnly: true },
   { key: 'help', href: '/dashboard/help', label: 'Help & uitleg' },
 ];
 
@@ -25,6 +28,7 @@ const ICONS = {
   agencies: <><rect x="4" y="3" width="16" height="18" rx="2" /><path d="M9 7h.01M15 7h.01M9 11h.01M15 11h.01M9 15h.01M15 15h.01M10 21v-3h4v3" /></>,
   prompt: <><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0" /><circle cx="16" cy="6" r="2" /><circle cx="10" cy="12" r="2" /><circle cx="18" cy="18" r="2" /></>,
   reports: <><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" /></>,
+  newsletters: <><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M3 7l9 6 9-6" /></>,
   help: <><circle cx="12" cy="12" r="9" /><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 .9-1 1.7M12 17h.01" /></>,
 };
 
@@ -46,9 +50,10 @@ async function HeaderUser() {
   return <UserButton afterSignOutUrl="/" />;
 }
 
-export default function DashboardSidebar({ active, unseenCount = 0, role = 'staff', partnerLogo = '' }) {
+export default async function DashboardSidebar({ active, unseenCount = 0, role = 'staff', partnerLogo = '' }) {
   // Agency logins only get the dashboard (their own briefs) — see lib/access.js.
-  const navItems = role === 'agency' ? NAV_ITEMS.filter((i) => i.key === 'dashboard') : NAV_ITEMS;
+  const owner = role !== 'agency' && (await isOwner());
+  const navItems = role === 'agency' ? NAV_ITEMS.filter((i) => i.key === 'dashboard') : NAV_ITEMS.filter((i) => !i.ownerOnly || owner);
   return (
     <aside
       style={{

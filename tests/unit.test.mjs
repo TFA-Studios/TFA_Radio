@@ -12,6 +12,8 @@ import { singleFlight } from '../lib/singleFlight.js';
 import { isUnseenBrief, isRealBrief } from '../lib/briefState.js';
 import { autoArchiveCutoff, AUTO_ARCHIVE_DAYS } from '../lib/autoArchive.js';
 import { isOwnerViewer, parseOwnerEmails } from '../lib/owner.js';
+import { partnerColumns, storyColumns, safeUrl, parsePronunciations } from '../lib/newsletterRules.js';
+import * as nl from '../lib/newsletterDb.js';
 
 test('merge: an edit to the main script reaches the variation', () => {
   const r = mergeEditIntoVariation('Koop nu bij Jansen.', 'Koop nu bij Jansen in Zwolle.', 'Koop nu bij Jansen. Black Friday!');
@@ -612,4 +614,27 @@ test('owner: fails closed without a list, and without Clerk outside local dev', 
   assert.equal(isOwnerViewer(staff, { ownerEmails: '', clerkConfigured: true, production: true }), false);
   assert.equal(isOwnerViewer(staff, { ownerEmails: 'karim@example.com', clerkConfigured: false, production: true }), false);
   assert.equal(isOwnerViewer(staff, { ownerEmails: '', clerkConfigured: false, production: false }), true);
+});
+
+test('newsletter rules: only web links, only known fields', () => {
+  assert.equal(safeUrl('javascript:alert(1)'), '');
+  assert.equal(safeUrl('eblive.nl/artikel'), 'https://eblive.nl/artikel');
+  assert.deepEqual(parsePronunciations('Ahoy = a-HOI\nzonder is-teken'), [{ word: 'Ahoy', say: 'a-HOI' }]);
+  assert.deepEqual(partnerColumns({ link_token_hash: 'x', id: 'y' }), {});
+  assert.equal(partnerColumns({ minWords: 600, maxWords: 100 }).max_words, 600);
+  assert.deepEqual(storyColumns({ editionId: 'x', position: 9 }), {});
+});
+test('newsletter store: one lead per edition, ordering, cascade delete', async () => {
+  const p = await nl.createPartner({ name: 'Testpartner' });
+  const e = await nl.createEdition(p.id, { title: 'Week 1' });
+  assert.equal(await nl.createStory(e.id, {}), null);
+  const a = await nl.createStory(e.id, { title: 'A', isLead: true });
+  const b = await nl.createStory(e.id, { title: 'B', isLead: true });
+  assert.deepEqual((await nl.listStories(e.id)).map((s) => [s.title, s.isLead]), [['A', false], ['B', true]]);
+  await nl.moveStory(b.id, 'up');
+  assert.deepEqual((await nl.listStories(e.id)).map((s) => s.title), ['B', 'A']);
+  assert.equal(await nl.deletePartner(p.id), true);
+  assert.equal(await nl.getEdition(e.id), null);
+  assert.equal((await nl.listStories(e.id)).length, 0);
+  assert.equal(await nl.updateStory(a.id, { title: 'x' }), null);
 });
