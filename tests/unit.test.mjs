@@ -11,6 +11,7 @@ import { parseJsonArray } from '../lib/jsonArray.js';
 import { singleFlight } from '../lib/singleFlight.js';
 import { isUnseenBrief, isRealBrief } from '../lib/briefState.js';
 import { autoArchiveCutoff, AUTO_ARCHIVE_DAYS } from '../lib/autoArchive.js';
+import { isOwnerViewer, parseOwnerEmails } from '../lib/owner.js';
 
 test('merge: an edit to the main script reaches the variation', () => {
   const r = mergeEditIntoVariation('Koop nu bij Jansen.', 'Koop nu bij Jansen in Zwolle.', 'Koop nu bij Jansen. Black Friday!');
@@ -595,4 +596,20 @@ test('voices used on a brief: main plus extras, by name, no duplicates', async (
   assert.deepEqual(voiceNamesOf({ selectedVoiceId: 'v1', selectedVoiceLabel: 'Sanne', extraVoices: JSON.stringify([{ name: 'Marloes' }, { id: 'x', name: 'sanne' }]) }), ['Sanne', 'Marloes']);
   assert.deepEqual(voiceNamesOf({ extraVoices: JSON.stringify([{ name: 'Daan' }]) }), ['Daan']);
   assert.deepEqual(voiceNamesOf({}), []);
+});
+
+test('owner: only a verified address on the list gets in', () => {
+  const env = { ownerEmails: ' Karim@Example.com , other@example.com', clerkConfigured: true, production: true };
+  assert.deepEqual(parseOwnerEmails(env.ownerEmails), ['karim@example.com', 'other@example.com']);
+  assert.equal(isOwnerViewer({ role: 'staff', verified: ['karim@example.com'] }, env), true);
+  assert.equal(isOwnerViewer({ role: 'staff', email: 'karim@example.com', verified: [] }, env), false);
+  assert.equal(isOwnerViewer({ role: 'staff', verified: ['colleague@example.com'] }, env), false);
+  assert.equal(isOwnerViewer({ role: 'agency', verified: ['karim@example.com'] }, env), false);
+  assert.equal(isOwnerViewer({ role: 'anon' }, env), false);
+});
+test('owner: fails closed without a list, and without Clerk outside local dev', () => {
+  const staff = { role: 'staff', verified: ['karim@example.com'] };
+  assert.equal(isOwnerViewer(staff, { ownerEmails: '', clerkConfigured: true, production: true }), false);
+  assert.equal(isOwnerViewer(staff, { ownerEmails: 'karim@example.com', clerkConfigured: false, production: true }), false);
+  assert.equal(isOwnerViewer(staff, { ownerEmails: '', clerkConfigured: false, production: false }), true);
 });
