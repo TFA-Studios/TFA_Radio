@@ -7,6 +7,7 @@ import { sendScriptCounterEmail, sendScriptApprovedEmail } from '../../../../../
 // check (what the client changed after TFA's proposals):
 //   { action: 'approve', notify? }                  the changes are fine
 //   { action: 'counter', note, counterText? }       send a counter proposal in the app
+//   { action: 'withdraw' }                          close an open counter proposal, no email (e.g. the client approved the production meanwhile)
 export const dynamic = 'force-dynamic';
 
 export async function POST(request, { params }) {
@@ -25,6 +26,14 @@ export async function POST(request, { params }) {
       try { await sendScriptApprovedEmail(saved, appUrl, appUrl ? appUrl + '/dashboard' : undefined); } catch (err) { console.error('[script-audit] email failed:', err && err.message); }
     }
     await logBriefEvent(params.id, { actor: 'tfa', type: 'audit_approved', text: 'TFA keurde de aanpassingen van de klant goed' });
+    return NextResponse.json(saved);
+  }
+
+  if (body.action === 'withdraw') {
+    if (brief.scriptAuditStatus !== 'counter') return NextResponse.json({ error: 'no_counter', message: 'Er staat geen tegenvoorstel open.' }, { status: 409 });
+    // Same end state as approving the client's version, but without any email to the client.
+    const saved = await saveScriptAudit(params.id, { scriptAuditStatus: 'approved', scriptAuditedAt: now, scriptAuditNote: '', scriptCounterText: '', scriptAuditReply: '' });
+    await logBriefEvent(params.id, { actor: 'tfa', type: 'audit_withdrawn', text: 'TFA trok het tegenvoorstel in (versie van de klant blijft staan)', detail: [brief.scriptAuditNote, brief.scriptCounterText].filter(Boolean).join('\n\n') });
     return NextResponse.json(saved);
   }
 

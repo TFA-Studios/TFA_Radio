@@ -24,6 +24,9 @@ import { parseJsonArray } from '../lib/jsonArray.js';
 import { isUnseenBrief } from '../lib/briefState.js';
 import { attentionCount as attentionCountOf } from '../lib/attention.js';
 import { AUTO_ARCHIVE_DAYS } from '../lib/autoArchive.js';
+import MessagesPanel from './MessagesPanel';
+import { staffUnreadMessages } from '../lib/messages.js';
+import { clientScriptFeedback } from '../lib/scriptAssist.js';
 
 const RANGES = [
   { key: 'all', label: 'Alles' },
@@ -142,11 +145,12 @@ const READONLY_TABS = [
 const DELIVERY_TAB = { key: 'uitlevering', label: 'Uitlevering' };
 // Last and low-key: the full log of what was changed and decided, only for
 // when you need to trace something back (see HistoryPanel).
+const MESSAGES_TAB = { key: 'berichten', label: 'Berichten' };
 const HISTORY_TAB = { key: 'historie', label: 'Historie' };
 function modalTabsFor(brief, readOnly) {
   if (readOnly) return READONLY_TABS;
   const base = brief && brief.reviewApprovedAt ? MODAL_TABS.concat([DELIVERY_TAB]) : MODAL_TABS;
-  return base.concat([HISTORY_TAB]);
+  return base.concat([MESSAGES_TAB, HISTORY_TAB]);
 }
 
 function rangeToMs(key) {
@@ -393,7 +397,7 @@ function ScriptBlock({ title, subtitle, length, children }) {
   );
 }
 
-function ScriptDraftsPanel({ brief, onUpdated, cardStyle }) {
+function ScriptDraftsPanel({ brief, onUpdated, cardStyle, onMessage }) {
   let drafts = [];
   try {
     const parsed = brief.scriptHistory ? JSON.parse(brief.scriptHistory) : [];
@@ -615,9 +619,7 @@ function ScriptDraftsPanel({ brief, onUpdated, cardStyle }) {
             Neem contact op met de klant, of neem de voorstellen terug, schrijf nieuwe en geef ze opnieuw vrij.
           </div>
           <div style={{ marginTop: 8, display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
-            {brief.contactEmail && (
-              <a href={'mailto:' + brief.contactEmail + '?subject=' + encodeURIComponent('Je scriptvoorstellen: ' + (brief.companyName || ''))} style={{ fontSize: 12.5, fontWeight: 600, color: '#383209' }}>Mail de klant</a>
-            )}
+            <button type="button" onClick={() => onMessage && onMessage('script')} style={{ border: 0, background: 'transparent', padding: 0, fontSize: 12.5, fontWeight: 600, color: '#383209', textDecoration: 'underline', cursor: 'pointer' }}>Bericht aan klant</button>
             <button
               type="button"
               disabled={!!busy}
@@ -815,6 +817,15 @@ function ScriptDraftsPanel({ brief, onUpdated, cardStyle }) {
                       <div style={{ fontSize: 12.5, color: '#383209', marginBottom: 5, lineHeight: 1.5 }}>
                         Er komt een nieuw script (met variaties) op deze plek; de andere voorstellen blijven staan. Een opmerking is optioneel en gaat mee in de AI-instructie.
                       </div>
+                      {clientScriptFeedback(brief).length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setComments((cur) => ({ ...cur, [d.id]: clientScriptFeedback(brief).map((it) => it.text).join(' / ').slice(0, 1000) }))}
+                          style={{ border: 0, background: 'transparent', padding: '0 0 6px', fontSize: 12.5, fontWeight: 600, color: '#383209', textDecoration: 'underline', cursor: 'pointer' }}
+                        >
+                          Feedback van de klant invullen als opmerking
+                        </button>
+                      )}
                       <AutoTextarea
                         minHeight={60}
                         style={taStyle}
@@ -1233,7 +1244,7 @@ function SentVsClient({ sent, client, sentLabel = 'Wat wij stuurden', clientLabe
 
 // The steps of the script check, newest first, so it is always clear what the
 // latest thing is: what we sent, what the client changed, what we answered.
-const SCRIPT_FLOW_TYPES = ['released', 'script_chosen', 'client_edit', 'script_approved', 'script_changed_after_confirm', 'finalized', 'audit_counter', 'counter_replied', 'counter_accepted', 'audit_approved', 'no_fit'];
+const SCRIPT_FLOW_TYPES = ['released', 'script_chosen', 'client_edit', 'script_approved', 'script_changed_after_confirm', 'finalized', 'audit_counter', 'counter_replied', 'counter_accepted', 'audit_approved', 'audit_withdrawn', 'review_approved', 'no_fit'];
 function scriptFlowEvents(brief) {
   try {
     const parsed = brief.eventLog ? JSON.parse(brief.eventLog) : [];
@@ -1241,7 +1252,7 @@ function scriptFlowEvents(brief) {
   } catch (e) { return []; }
 }
 
-function ScriptAuditPanel({ brief, cardStyle, onUpdated }) {
+function ScriptAuditPanel({ brief, cardStyle, onUpdated, onMessage }) {
   const changes = scriptChangesOf(brief);
   const status = brief.scriptAuditStatus || '';
   const [note, setNote] = useState('');
@@ -1253,9 +1264,28 @@ function ScriptAuditPanel({ brief, cardStyle, onUpdated }) {
   const [error, setError] = useState('');
   const [showCounter, setShowCounter] = useState(false);
   const [confirmApprove, setConfirmApprove] = useState(false);
-  useEffect(() => { setNote(''); setCounter(startText); setShowCounter(false); setConfirmApprove(false); setError(''); }, [brief.id, brief.scriptAuditStatus]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [confirmWithdraw, setConfirmWithdraw] = useState(false);
+  // What the client told us about the script (their reply, or messages in SpotFlow), and the AI draft built from it.
+  const feedbackItems = clientScriptFeedback(brief);
+  const [assistExtra, setAssistExtra] = useState('');
+  const [assistBusy, setAssistBusy] = useState(false);
+  const [assistNote, setAssistNote] = useState(null);
+  useEffect(() => { setNote(''); setCounter(startText); setShowCounter(false); setConfirmApprove(false); setConfirmWithdraw(false); setError(''); setAssistNote(null); setAssistExtra(''); }, [brief.id, brief.scriptAuditStatus]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!brief.finalizedAt || (!changes.any && !status)) return null;
+  // A script the client confirmed without changing it, but about which they wrote to us, still needs a decision from us.
+  const feedbackOnly = !changes.any && !status && feedbackItems.length > 0;
+  if (!brief.finalizedAt || (!changes.any && !status && !feedbackOnly)) return null;
+
+  async function draftFromFeedback() {
+    setAssistBusy(true); setAssistNote(null);
+    try {
+      const res = await fetch(`/api/dashboard/briefs/${brief.id}/script-assist`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ extra: assistExtra }) });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.text) setAssistNote({ ok: false, text: data.message || 'Het is niet gelukt om een concept te schrijven.' });
+      else { setCounter(data.text); setAssistNote({ ok: true, text: 'Concept van de AI staat hieronder. Lees het na en pas het aan: er gaat niets naar de klant tot je zelf op Verstuur klikt.' }); }
+    } catch (e) { setAssistNote({ ok: false, text: 'Geen verbinding. Probeer het opnieuw.' }); }
+    setAssistBusy(false);
+  }
 
   async function act(body, label) {
     setBusy(label); setError('');
@@ -1271,10 +1301,16 @@ function ScriptAuditPanel({ brief, cardStyle, onUpdated }) {
   const generated = brief.generatedScript || '';
   const pill = status === 'approved'
     ? { t: 'Akkoord', tone: 'ok', icon: 'check' }
+    : status === 'counter' && brief.productionStatus === 'approved'
+      ? { t: 'Beslissen', tone: 'attention', icon: 'alert' }
     : status === 'counter'
       ? { t: 'Wacht op klant', tone: 'neutral', icon: 'clock' }
       : { t: 'Controleren', tone: 'attention', icon: 'alert' };
   const btn = { border: '1px solid #D8D4C8', background: '#fff', borderRadius: 8, padding: '8px 14px', fontSize: 12.5, fontWeight: 600, cursor: 'pointer' };
+  // Production already runs (review round sent, feedback, or approved): a new or different script
+  // may mean the audio has to be recorded again.
+  const productionRunning = ['awaiting_review', 'in_revision', 'approved'].includes(brief.productionStatus);
+  const approvedWhileCounter = status === 'counter' && brief.productionStatus === 'approved';
 
   const flow = scriptFlowEvents(brief);
   const comparisonBlock = (
@@ -1309,14 +1345,45 @@ function ScriptAuditPanel({ brief, cardStyle, onUpdated }) {
         <Indicator tone={pill.tone} icon={pill.icon} label={pill.t} />
       </div>
       <div style={{ ...META_TEXT, marginBottom: 10 }}>
-        De klant paste het script aan na onze voorstellen en weet dat het pas definitief is na jouw controle.
+        {feedbackOnly ? 'De klant liet het script staan, maar schreef ons er iets over. Lees het hieronder en kies: akkoord, een bericht, of een tegenvoorstel.' : 'De klant paste het script aan na onze voorstellen en weet dat het pas definitief is na jouw controle.'}
       </div>
+      {feedbackItems.length > 0 && status !== 'approved' && (
+        <div style={{ margin: '0 0 14px', border: '1px solid #D5CBEC', background: '#F6F2FC', borderRadius: 10, padding: '12px 14px' }}>
+          <div style={{ fontSize: 12.5, fontWeight: 700, marginBottom: 6, color: '#4C3A7A' }}>Wat de klant zei over het script</div>
+          {feedbackItems.map((it, i) => (
+            <div key={i} style={{ fontSize: 13, lineHeight: 1.55, whiteSpace: 'pre-wrap', marginTop: i ? 8 : 0 }}>
+              <span style={{ fontSize: 11.5, color: '#6B675D' }}>{it.label}{it.at ? ' · ' + formatShortDateTime(it.at) : ''}: </span>{it.text}
+            </div>
+          ))}
+        </div>
+      )}
 
+      {approvedWhileCounter && (
+        <div role="alert" style={{ margin: '4px 0 14px', border: '1.5px solid #C9553D', background: '#FDF1EE', borderRadius: 10, padding: '14px 16px' }}>
+          <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 4, color: '#8A2E1B' }}>De klant keurde de review goed{brief.reviewApprovedAt ? ' op ' + formatDateTime(brief.reviewApprovedAt) : ''}, terwijl ons tegenvoorstel nog openstond</div>
+          <div style={{ fontSize: 13, lineHeight: 1.55, color: '#1D1D1D' }}>
+            De goedgekeurde audio is gemaakt met het eerdere script. Kies wat er met het tegenvoorstel gebeurt: intrekken en verder naar levering, of laten staan en eerst overleggen (bijvoorbeeld met het agentschap), want dan blijft dit open staan.
+          </div>
+          {!confirmWithdraw ? (
+            <div style={{ marginTop: 10 }}>
+              <button type="button" disabled={!!busy} onClick={() => setConfirmWithdraw(true)} style={{ ...btn, background: '#1D1D1D', color: '#fff', border: '1px solid #1D1D1D' }}>Tegenvoorstel intrekken</button>
+            </div>
+          ) : (
+            <div style={{ marginTop: 10, fontSize: 13, lineHeight: 1.5 }}>
+              Het tegenvoorstel wordt gesloten en de versie van de klant blijft staan. De klant krijgt hier geen e-mail van. Ons tegenvoorstel blijft zichtbaar in de historie.
+              <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
+                <button type="button" disabled={!!busy} onClick={() => act({ action: 'withdraw' }, 'withdraw')} style={{ ...btn, background: '#1D1D1D', color: '#fff', border: '1px solid #1D1D1D' }}>{busy === 'withdraw' ? 'Bezig…' : 'Ja, intrekken'}</button>
+                <button type="button" disabled={!!busy} onClick={() => setConfirmWithdraw(false)} style={btn}>Annuleren</button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
       {/* What happened last comes first. */}
       {status === 'counter' && (
         <div style={{ margin: '4px 0 14px', border: '1.5px solid #E6C858', background: '#FFFBEA', borderRadius: 10, padding: '14px 16px' }}>
           <div style={{ fontSize: 12.5, fontWeight: 700, marginBottom: 2 }}>Laatst naar de klant gestuurd{brief.scriptAuditedAt ? ', op ' + formatDateTime(brief.scriptAuditedAt) : ''}</div>
-          <div style={{ ...META_TEXT, marginBottom: 10 }}>Dit is ons tegenvoorstel. De klant moet hier nog op reageren.</div>
+          <div style={{ ...META_TEXT, marginBottom: 10 }}>{approvedWhileCounter ? 'Dit is ons tegenvoorstel. De klant heeft er niet op gereageerd.' : 'Dit is ons tegenvoorstel. De klant moet hier nog op reageren.'}</div>
           {brief.scriptAuditNote && <div style={{ fontSize: 13, lineHeight: 1.5, whiteSpace: 'pre-wrap', marginBottom: 10 }}><b>Onze toelichting:</b> {brief.scriptAuditNote}</div>}
           {brief.scriptCounterText ? (
             <GaugeBox text={brief.scriptCounterText} brief={brief}><div style={SCRIPT_BOX}>{brief.scriptCounterText}</div></GaugeBox>
@@ -1360,7 +1427,7 @@ function ScriptAuditPanel({ brief, cardStyle, onUpdated }) {
 
       {status === 'counter' && (
         <div style={{ marginTop: 14 }}>
-          <div style={{ fontSize: 13, fontWeight: 600, color: '#6E5410', display: 'flex', alignItems: 'center', gap: 6 }}>⏳ Wacht op reactie van de klant</div>
+          <div style={{ fontSize: 13, fontWeight: 600, color: '#6E5410', display: 'flex', alignItems: 'center', gap: 6 }}>{approvedWhileCounter ? 'Het tegenvoorstel staat nog open' : '⏳ Wacht op reactie van de klant'}</div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginTop: 10 }}>
             <button type="button" disabled={!!busy} onClick={() => setShowCounter((v) => !v)} style={btn}>Nieuw tegenvoorstel sturen (vervangt het vorige)</button>
             {!confirmApprove && (
@@ -1368,11 +1435,9 @@ function ScriptAuditPanel({ brief, cardStyle, onUpdated }) {
                 Toch akkoord met de versie van de klant
               </button>
             )}
-            {brief.contactEmail && (
-              <a href={'mailto:' + brief.contactEmail + '?subject=' + encodeURIComponent('Je script voor ' + (brief.companyName || 'je commercial'))} style={{ fontSize: 12.5, fontWeight: 600, color: '#383209' }}>
-                Klant direct mailen
-              </a>
-            )}
+            <button type="button" onClick={() => onMessage && onMessage('script')} style={{ border: 0, background: 'transparent', padding: '8px 4px', fontSize: 12.5, fontWeight: 600, color: '#383209', textDecoration: 'underline', cursor: 'pointer' }}>
+              Bericht aan klant
+            </button>
           </div>
           {confirmApprove && (
             <div style={{ marginTop: 10, border: '1px solid #E3DFD2', background: '#FBF9F2', borderRadius: 8, padding: '10px 12px', fontSize: 13, lineHeight: 1.5 }}>
@@ -1395,18 +1460,36 @@ function ScriptAuditPanel({ brief, cardStyle, onUpdated }) {
             {busy === 'approve-quiet' ? 'Bezig…' : 'Akkoord (zonder mail)'}
           </button>
           <button type="button" disabled={!!busy} onClick={() => setShowCounter((v) => !v)} style={btn}>Tegenvoorstel sturen</button>
-          {brief.contactEmail && (
-            <a href={'mailto:' + brief.contactEmail + '?subject=' + encodeURIComponent('Je script voor ' + (brief.companyName || 'je commercial'))} style={{ fontSize: 12.5, fontWeight: 600, color: '#383209' }}>
-              Klant direct mailen
-            </a>
-          )}
+          <button type="button" onClick={() => onMessage && onMessage('script')} style={{ border: 0, background: 'transparent', padding: '8px 4px', fontSize: 12.5, fontWeight: 600, color: '#383209', textDecoration: 'underline', cursor: 'pointer' }}>
+            Bericht aan klant
+          </button>
         </div>
       )}
       {status !== 'approved' && showCounter && (
         <div style={{ marginTop: 10 }}>
+          {productionRunning && (
+            <div role="note" style={{ border: '1px solid #E6C858', background: '#FFF8DC', borderRadius: 8, padding: '9px 12px', fontSize: 12.5, lineHeight: 1.5, marginBottom: 10 }}>
+              <b>Let op:</b> de productie loopt al ({brief.productionStatus === 'approved' ? 'de klant keurde de review goed' : brief.productionStatus === 'in_revision' ? 'er is feedback van de klant' : 'er staat een reviewronde bij de klant'}). Een ander script kan betekenen dat de audio opnieuw moet worden ingesproken.
+            </div>
+          )}
           <div style={{ fontSize: 12, color: '#5C5850', marginBottom: 4 }}>Toelichting aan de klant</div>
           <textarea value={note} onChange={(e) => setNote(e.target.value)} maxLength={1500} placeholder="Bijv. de zin over de prijs past niet in 20 seconden, daarom stellen we dit voor" style={{ width: '100%', minHeight: 60, fontSize: 13, lineHeight: 1.5, padding: '8px 10px', border: '1px solid #DAD6C8', borderRadius: 8, fontFamily: 'inherit', boxSizing: 'border-box' }} />
           <div style={{ fontSize: 12, color: '#5C5850', margin: '8px 0 4px' }}>Voorgestelde tekst (optioneel, de klant kan die met één klik overnemen)</div>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 8 }}>
+            <input
+              value={assistExtra}
+              onChange={(e) => setAssistExtra(e.target.value)}
+              maxLength={200}
+              placeholder="Extra aanwijzing voor de AI (optioneel), bijv. 'korter, tagline behouden'"
+              aria-label="Extra aanwijzing voor de AI"
+              style={{ flex: '1 1 240px', minWidth: 0, border: '1px solid #D4CFC0', borderRadius: 8, padding: '8px 10px', fontSize: 12.5, fontFamily: 'inherit' }}
+            />
+            <button type="button" disabled={!!busy || assistBusy || (!feedbackItems.length && !assistExtra.trim())} onClick={draftFromFeedback} style={btn}>
+              {assistBusy ? 'Bezig met schrijven…' : 'Concept schrijven uit feedback (AI)'}
+            </button>
+          </div>
+          {!feedbackItems.length && <div style={{ fontSize: 12, color: '#767167', marginBottom: 8 }}>Er staat nog geen feedback van de klant in SpotFlow. Voeg die toe in het tabblad Berichten, of typ hierboven zelf een aanwijzing.</div>}
+          {assistNote && <div role="status" style={{ fontSize: 12.5, fontWeight: 500, marginBottom: 8, color: assistNote.ok ? '#1F6B4A' : '#C2513F' }}>{assistNote.text}</div>}
           <div style={{ paddingTop: 22 }}><GaugeBox text={counter} brief={brief}><textarea value={counter} onChange={(e) => setCounter(e.target.value)} maxLength={4000} style={{ width: '100%', minHeight: 90, fontSize: 13, lineHeight: 1.55, padding: '8px 10px', border: '1px solid #DAD6C8', borderRadius: 8, fontFamily: 'inherit', boxSizing: 'border-box' }} /></GaugeBox></div>
           <div style={{ marginTop: 8 }}>
             <button
@@ -1710,6 +1793,9 @@ export default function DashboardClient({ briefs, readOnly = false }) {
   // at a time, so opening a brief reads as a focused view instead of a wall
   // of cards to scroll past.
   const [modalTab, setModalTab] = useState('overzicht');
+  // Opening the Berichten tab from a "Bericht aan klant" button starts it on that topic.
+  const [messageTopic, setMessageTopic] = useState('algemeen');
+  const openMessages = (topic) => { setMessageTopic(topic || 'algemeen'); setModalTab('berichten'); if (modalBodyRef.current) modalBodyRef.current.scrollTop = 0; };
   // Preview of the client's voice and music in the Productie tab. The library
   // is fetched once, the first time that tab is opened; one clip plays at a time.
   const [mediaPool, setMediaPool] = useState(null); // { voices, tracks }
@@ -2125,7 +2211,7 @@ export default function DashboardClient({ briefs, readOnly = false }) {
   // or "none of the proposals fit". Oldest first. A view of the same briefs
   // as the main table, not a separate list.
   const reviewQueue = useMemo(() => {
-    const REASON = { review_scripts: 'Nieuwe brief', check_script: 'Klant paste het script aan', new_script: 'Geen voorstel past' };
+    const REASON = { review_scripts: 'Nieuwe brief', check_script: 'Klant paste het script aan', new_script: 'Geen voorstel past', counter_vs_approved: 'Review goedgekeurd, tegenvoorstel open', reply_client: 'Bericht van klant' };
     return rows
       .filter((b) => !b.archivedAt && !b.isTest)
       .map((b) => ({ b, step: nextStepOf(b) }))
@@ -2133,7 +2219,7 @@ export default function DashboardClient({ briefs, readOnly = false }) {
       .map(({ b, step }) => ({
         b,
         reason: REASON[step.key],
-        since: (step.key === 'review_scripts' ? b.submittedAt : step.key === 'check_script' ? (b.finalizedAt || b.updatedAt) : b.updatedAt) || b.updatedAt || b.createdAt || '',
+        since: (step.key === 'review_scripts' ? b.submittedAt : step.key === 'check_script' ? (b.finalizedAt || b.updatedAt) : step.key === 'counter_vs_approved' ? (b.reviewApprovedAt || b.updatedAt) : step.key === 'reply_client' ? (staffUnreadMessages(b)[0] || {}).at : b.updatedAt) || b.updatedAt || b.createdAt || '',
       }))
       .sort((x, y) => (x.since < y.since ? -1 : x.since > y.since ? 1 : 0));
   }, [rows]);
@@ -3375,6 +3461,11 @@ export default function DashboardClient({ briefs, readOnly = false }) {
                           Boven inbegrepen aantal ({INCLUDED_REVISIONS})
                         </span>
                       )}
+                      {!readOnly && (
+                        <button type="button" onClick={() => openMessages('productie')} style={{ marginLeft: 'auto', border: '1px solid #D4CFC0', background: '#FFFFFF', borderRadius: 8, fontWeight: 600, fontSize: 12.5, padding: '6px 12px', cursor: 'pointer', color: '#1D1D1D' }}>
+                          Bericht aan klant
+                        </button>
+                      )}
                     </div>
 
                     {rounds.length > 0 && (
@@ -3828,6 +3919,7 @@ export default function DashboardClient({ briefs, readOnly = false }) {
                 <ScriptDraftsPanel
                   brief={selected}
                   cardStyle={refCardStyle}
+                  onMessage={openMessages}
                   onUpdated={(updated) => {
                     setRows((cur) => cur.map((b) => (b.id === updated.id ? { ...b, ...updated } : b)));
                     setSelected((cur) => (cur && cur.id === updated.id ? { ...cur, ...updated } : cur));
@@ -3837,6 +3929,7 @@ export default function DashboardClient({ briefs, readOnly = false }) {
               <ScriptAuditPanel
                 brief={selected}
                 cardStyle={refCardStyle}
+                onMessage={openMessages}
                 onUpdated={(updated) => {
                   setRows((cur) => cur.map((b) => (b.id === updated.id ? { ...b, ...updated } : b)));
                   setSelected((cur) => (cur && cur.id === updated.id ? { ...cur, ...updated } : cur));
@@ -3932,6 +4025,20 @@ export default function DashboardClient({ briefs, readOnly = false }) {
                 />
               )}
 
+            </div>
+            )}
+
+            {modalTab === 'berichten' && !readOnly && (
+            <div style={{ marginTop: 24 }}>
+              <MessagesPanel
+                brief={selected}
+                cardStyle={refCardStyle}
+                initialTopic={messageTopic}
+                onUpdated={(updated) => {
+                  setRows((cur) => cur.map((b) => (b.id === updated.id ? { ...b, ...updated } : b)));
+                  setSelected((cur) => (cur && cur.id === updated.id ? { ...cur, ...updated } : cur));
+                }}
+              />
             </div>
             )}
 

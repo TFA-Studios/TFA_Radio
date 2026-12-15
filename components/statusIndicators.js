@@ -6,6 +6,7 @@
 // they can be tested and reused (table, modal) without duplicating the rules.
 import { scriptCheckState } from './flowData.js';
 import { parseJsonArray } from '../lib/jsonArray.js';
+import { staffUnreadMessages } from '../lib/messages.js';
 
 // tone: 'neutral' (nothing to do), 'ok' (done), 'attention' (needs TFA).
 // rank is used for sorting: higher = needs more attention / is further along.
@@ -14,6 +15,7 @@ export function scriptIndicator(brief) {
   const check = scriptCheckState(brief);
   if (check === 'pending') return { tone: 'attention', icon: 'alert', label: 'Controleren', title: 'De klant paste het script aan: nog controleren', rank: 6 };
   if (check === 'nofit') return { tone: 'attention', icon: 'alert', label: 'Past niet', title: 'De klant zegt dat geen van de voorstellen past', rank: 5 };
+  if (check === 'counter' && brief.productionStatus === 'approved') return { tone: 'attention', icon: 'alert', label: 'Beslissen', title: 'De klant keurde de review goed, maar ons tegenvoorstel voor het script staat nog open', rank: 7 };
   if (check === 'counter') return { tone: 'neutral', icon: 'clock', label: 'Wacht op klant', title: 'Tegenvoorstel verstuurd, wacht op de klant', rank: 3 };
   if (brief.finalizedAt) return { tone: 'ok', icon: 'check', label: 'Akkoord', title: 'Script goedgekeurd door de klant', rank: 1 };
   if (brief.scriptsReleasedAt) return { tone: 'neutral', icon: 'clock', label: 'Klant kiest', title: 'De voorstellen staan bij de klant', rank: 2 };
@@ -39,9 +41,14 @@ export function productionIndicator(brief) {
 export function nextStepOf(brief) {
   if (brief && brief.deliveredAt) return { who: 'done', key: 'delivered', tab: 'uitlevering', label: 'Geleverd', rank: 0 };
   if (!brief || !brief.submittedAt) return { who: 'client', key: 'waiting_brief', tab: 'overzicht', label: 'Wacht op klant: brief', rank: 1 };
+  // The client wrote to us in SpotFlow and nobody on the team has opened it yet: answering comes first.
+  if (staffUnreadMessages(brief).length) return { who: 'us', key: 'reply_client', tab: 'berichten', label: 'Bericht van klant beantwoorden', rank: 10 };
   const check = scriptCheckState(brief);
   if (check === 'pending') return { who: 'us', key: 'check_script', tab: 'script', label: 'Script controleren', rank: 7 };
   if (check === 'nofit') return { who: 'us', key: 'new_script', tab: 'script', label: 'Nieuw script maken', rank: 6 };
+  // The client approved the production while our counter proposal for the script is still open:
+  // the approval must not be hidden behind "waiting for the client". We have to decide.
+  if (check === 'counter' && brief.productionStatus === 'approved') return { who: 'us', key: 'counter_vs_approved', tab: 'script', label: 'Review goedgekeurd, tegenvoorstel nog open', rank: 9 };
   if (check === 'counter') return { who: 'client', key: 'waiting_counter', tab: 'script', label: 'Wacht op klant: tegenvoorstel', rank: 2 };
   if (!brief.finalizedAt) {
     return brief.scriptsReleasedAt

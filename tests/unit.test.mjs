@@ -596,3 +596,184 @@ test('voices used on a brief: main plus extras, by name, no duplicates', async (
   assert.deepEqual(voiceNamesOf({ extraVoices: JSON.stringify([{ name: 'Daan' }]) }), ['Daan']);
   assert.deepEqual(voiceNamesOf({}), []);
 });
+
+// --- Company index (lib/companies.js)
+import { normalizeCompanyName, websiteDomain, emailDomain, buildCompanies, filterCompanies } from '../lib/companies.js';
+
+const cb = (o) => ({ id: 'x' + Math.random().toString(36).slice(2, 7), submittedAt: '2026-11-01T10:00:00Z', isTest: false, companyName: '', website: '', contactEmail: '', contactPerson: '', agencyName: '', selectedTracks: '[]', extraVoices: '[]', additionalContacts: '[]', ...o });
+
+test('companies: names are cleaned (legal suffix, accents, case)', () => {
+  assert.equal(normalizeCompanyName('Roetgerink B.V. '), 'roetgerink');
+  assert.equal(normalizeCompanyName('  CAFÉ  de Zon '), 'cafe de zon');
+  assert.equal(normalizeCompanyName('X'), '');
+});
+test('companies: website domains, socials and junk', () => {
+  assert.equal(websiteDomain('https://www.Roetgerink.nl/aanbod?x=1'), 'roetgerink.nl');
+  assert.equal(websiteDomain('roetgerink.nl'), 'roetgerink.nl');
+  assert.equal(websiteDomain('shop.example.co.uk/x'), 'example.co.uk');
+  assert.equal(websiteDomain('https://www.facebook.com/roetgerink'), '');
+  assert.equal(websiteDomain('geen website'), '');
+});
+test('companies: free mail is not a business domain', () => {
+  assert.equal(emailDomain('piet@gmail.com'), '');
+  assert.equal(emailDomain('Piet@Roetgerink.nl'), 'roetgerink.nl');
+});
+test('companies: same website or same cleaned name joins briefs, different companies stay apart', () => {
+  const list = buildCompanies([
+    cb({ companyName: 'Roetgerink', website: 'https://www.roetgerink.nl' }),
+    cb({ companyName: 'Roetgerink Enter B.V.', website: 'roetgerink.nl/aanbod', submittedAt: '2026-12-01T10:00:00Z' }),
+    cb({ companyName: 'roetgerink', website: '' }),
+    cb({ companyName: 'Beukenhorst Koffie', website: 'beukenhorst.nl' }),
+  ]);
+  assert.equal(list.length, 2);
+  const r = list.find((c) => /roetgerink/i.test(c.name));
+  assert.equal(r.spots, 3);
+  assert.equal(r.name, 'Roetgerink Enter B.V.'); // newest name wins
+  assert.ok(r.otherNames.length >= 1);
+});
+test('companies: an agency address does not merge different clients', () => {
+  const list = buildCompanies([
+    cb({ companyName: 'Bakkerij Jansen', contactEmail: 'anna@advision.nl', agencyName: 'Advision Media' }),
+    cb({ companyName: 'Garage Smit', contactEmail: 'anna@advision.nl', agencyName: 'Advision Media' }),
+  ]);
+  assert.equal(list.length, 2);
+  assert.equal(list[0].similar.length, 1); // only suggested as "possibly the same"
+});
+test('companies: tests, drafts and nameless briefs are left out', () => {
+  const list = buildCompanies([
+    cb({ companyName: 'Echt', website: 'echt.nl' }),
+    cb({ companyName: 'Test BV', isTest: true }),
+    cb({ companyName: 'Concept', submittedAt: null }),
+    cb({ companyName: '', website: '' }),
+  ]);
+  assert.equal(list.length, 1);
+});
+test('companies: voices (main + extra), music, delivered count and last voice', () => {
+  const list = buildCompanies([
+    cb({ companyName: 'Roetgerink', website: 'roetgerink.nl', submittedAt: '2026-10-01T10:00:00Z', selectedVoiceId: 'v1', selectedVoiceLabel: 'Sanne', deliveredAt: '2026-10-10T10:00:00Z', selectedTracks: JSON.stringify([{ id: 't1', title: 'Sunny', artist: 'A' }, { id: 't2', title: 'Blue' }]), usedTrackId: 't2' }),
+    cb({ companyName: 'Roetgerink', website: 'roetgerink.nl', submittedAt: '2026-11-15T10:00:00Z', selectedVoiceId: 'v2', selectedVoiceLabel: 'Daan', extraVoices: JSON.stringify([{ name: 'Sanne' }]) }),
+  ]);
+  const c = list[0];
+  assert.equal(c.spots, 2);
+  assert.equal(c.delivered, 1);
+  assert.equal(c.open, 1);
+  assert.equal(c.lastVoice, 'Daan');
+  assert.deepEqual(c.voices.map((v) => [v.name, v.count]), [['Daan', 1], ['Sanne', 2]].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])));
+  assert.equal(c.music[0].title, 'Blue');
+  assert.equal(c.briefs[0].extraVoices[0], 'Sanne');
+});
+test('companies: search finds by name, website, contact and agency, ignoring accents', () => {
+  const list = buildCompanies([cb({ companyName: 'Café de Zon', website: 'cafedezon.nl', contactPerson: 'Piet Jansen', agencyName: 'Advision Media' })]);
+  assert.equal(filterCompanies(list, 'cafe zon').length, 1);
+  assert.equal(filterCompanies(list, 'jansen').length, 1);
+  assert.equal(filterCompanies(list, 'advision').length, 1);
+  assert.equal(filterCompanies(list, 'nope').length, 0);
+});
+
+// --- Review approved while a counter proposal is still open
+import { nextStepOf as _nextStep, scriptIndicator as _scriptInd, productionIndicator as _prodInd } from '../components/statusIndicators.js';
+import { attentionCount as _attention } from '../lib/attention.js';
+const _briefCounter = { id: 'b1', submittedAt: '2026-11-20T10:00:00Z', scriptsReleasedAt: '2026-11-21T10:00:00Z', finalizedAt: '2026-11-22T10:00:00Z', scriptAuditStatus: 'counter', scriptCounterText: 'x', productionStatus: 'awaiting_review', deliveredAt: null };
+
+test('counter open, client still has to react: we wait for the client', () => {
+  assert.equal(_nextStep(_briefCounter).key, 'waiting_counter');
+  assert.equal(_nextStep(_briefCounter).who, 'client');
+});
+test('counter open AND review approved: the approval is not hidden, we have to decide', () => {
+  const b = { ..._briefCounter, productionStatus: 'approved', reviewApprovedAt: '2026-12-14T09:00:00Z' };
+  const n = _nextStep(b);
+  assert.equal(n.key, 'counter_vs_approved');
+  assert.equal(n.who, 'us');
+  assert.equal(n.tab, 'script');
+  assert.equal(_scriptInd(b).label, 'Beslissen');
+  assert.equal(_prodInd(b).label, 'Goedgekeurd');
+});
+test('counter closed after approval: ready to deliver again', () => {
+  const b = { ..._briefCounter, productionStatus: 'approved', scriptAuditStatus: 'approved' };
+  assert.equal(_nextStep(b).key, 'deliver');
+});
+test('the decision counts as needing attention (badge)', () => {
+  const b = { ..._briefCounter, productionStatus: 'approved', seenAt: '2026-12-01T00:00:00Z' };
+  assert.equal(_attention([b]), 1);
+  assert.equal(_attention([{ ...b, scriptAuditStatus: 'approved' }]), 0); // "Leveren" is not a check item
+});
+
+test('messages: build, append, and unread state on both sides', async () => {
+  const m = await import('../lib/messages.js');
+  assert.equal(m.buildMessage({ from: 'tfa', text: '   ' }), null);
+  const t0 = '2026-12-14T10:00:00.000Z';
+  const a = m.buildMessage({ from: 'tfa', who: 'Marco', text: 'Kun je dit bevestigen?', topic: 'script', at: t0 });
+  assert.equal(a.from, 'tfa');
+  assert.equal(a.topic, 'script');
+  assert.equal(m.buildMessage({ from: 'tfa', text: 'x', topic: 'onzin' }).topic, 'algemeen');
+  // via only counts for messages from the client
+  assert.equal(m.buildMessage({ from: 'tfa', text: 'x', via: 'e-mail' }).via, '');
+  assert.equal(m.buildMessage({ from: 'klant', text: 'x', via: 'e-mail' }).via, 'e-mail');
+
+  let brief = { messages: '[]', messagesClientSeenAt: null, messagesStaffReadAt: null };
+  brief = { ...brief, messages: JSON.stringify(m.appendMessage(brief, a)) };
+  assert.equal(m.clientUnreadMessages(brief).length, 1);
+  assert.equal(m.staffUnreadMessages(brief).length, 0);
+  brief.messagesClientSeenAt = '2026-12-14T11:00:00.000Z';
+  assert.equal(m.clientUnreadMessages(brief).length, 0);
+
+  const reply = m.buildMessage({ from: 'klant', text: 'Ja, graag korter.', at: '2026-12-14T12:00:00.000Z' });
+  const logged = m.buildMessage({ from: 'klant', text: 'Per mail ontvangen', via: 'e-mail', at: '2026-12-14T12:30:00.000Z' });
+  brief = { ...brief, messages: JSON.stringify(m.appendMessage({ messages: brief.messages }, reply)) };
+  brief = { ...brief, messages: JSON.stringify(m.appendMessage(brief, logged)) };
+  // feedback logged by staff on the client's behalf never counts as unread
+  assert.equal(m.staffUnreadMessages(brief).length, 1);
+  brief.messagesStaffReadAt = '2026-12-14T13:00:00.000Z';
+  assert.equal(m.staffUnreadMessages(brief).length, 0);
+  assert.deepEqual(m.clientFeedbackTexts(brief), ['Ja, graag korter.', 'Per mail ontvangen']);
+  // cap
+  let many = { messages: '[]' };
+  for (let i = 0; i < m.MAX_MESSAGES + 5; i++) many = { messages: JSON.stringify(m.appendMessage(many, m.buildMessage({ from: 'klant', text: 'n' + i }))) };
+  assert.equal(m.messagesOf(many).length, m.MAX_MESSAGES);
+});
+
+test('next step: an unread client message comes first and counts as attention', async () => {
+  const { nextStepOf } = await import('../components/statusIndicators.js');
+  const { attentionCount } = await import('../lib/attention.js');
+  const base = { id: 'b1', submittedAt: '2026-12-01T10:00:00.000Z', scriptsReleasedAt: '2026-12-02T10:00:00.000Z', messagesStaffReadAt: null, seenBy: '{}' };
+  const msg = JSON.stringify([{ id: 'm1', at: '2026-12-10T10:00:00.000Z', from: 'klant', who: 'Piet', text: 'Vraagje', topic: 'algemeen', via: '' }]);
+  assert.equal(nextStepOf({ ...base, messages: '[]' }).key, 'waiting_script');
+  const n = nextStepOf({ ...base, messages: msg });
+  assert.equal(n.key, 'reply_client');
+  assert.equal(n.who, 'us');
+  assert.equal(n.tab, 'berichten');
+  // once someone opened the thread the normal step is back
+  assert.equal(nextStepOf({ ...base, messages: msg, messagesStaffReadAt: '2026-12-11T10:00:00.000Z' }).key, 'waiting_script');
+  // logged-on-behalf feedback does not ask for a reply
+  const logged = JSON.stringify([{ id: 'm2', at: '2026-12-10T10:00:00.000Z', from: 'klant', who: 'Piet', text: 'Per mail', topic: 'algemeen', via: 'e-mail' }]);
+  assert.equal(nextStepOf({ ...base, messages: logged }).key, 'waiting_script');
+  assert.equal(attentionCount([{ ...base, messages: msg, seenBy: '{"x":"y"}' }], ''), 1);
+  // a delivered brief stays "Geleverd"
+  assert.equal(nextStepOf({ ...base, deliveredAt: '2026-12-12T10:00:00.000Z', messages: msg }).key, 'delivered');
+});
+
+test('public brief: the client gets the messages but not the staff read marker', () => {
+  const p = toPublicBrief({ id: 'b1', messages: '[{"id":"m1","text":"hoi"}]', messagesStaffReadAt: '2026-12-10T10:00:00.000Z', messagesClientSeenAt: null });
+  assert.ok(!('messagesStaffReadAt' in p) || p.messagesStaffReadAt === undefined || p.messagesStaffReadAt === null);
+});
+
+test('script assist: the client feedback the AI gets to see, and the instruction built from it', async () => {
+  const { clientScriptFeedback, buildAssistComment } = await import('../lib/scriptAssist.js');
+  const msgs = JSON.stringify([
+    { id: '1', at: '2026-12-10T10:00:00.000Z', from: 'tfa', who: 'Marco', text: 'Klopt de tagline?', topic: 'script', via: '' },
+    { id: '2', at: '2026-12-10T11:00:00.000Z', from: 'klant', who: 'Piet', text: 'Graag iets korter.', topic: 'script', via: '' },
+    { id: '3', at: '2026-12-10T12:00:00.000Z', from: 'klant', who: 'Piet', text: 'Muziek zachter.', topic: 'productie', via: '' },
+    { id: '4', at: '2026-12-10T13:00:00.000Z', from: 'klant', who: 'Piet', text: 'Per telefoon: toon warmer.', topic: 'algemeen', via: 'telefoon' },
+  ]);
+  const items = clientScriptFeedback({ messages: msgs, scriptAuditReply: 'Past niet bij ons.', scriptAuditStatus: 'nofit', scriptAuditedAt: '2026-12-09T10:00:00.000Z' });
+  assert.deepEqual(items.map((i) => i.text), ['Past niet bij ons.', 'Graag iets korter.', 'Per telefoon: toon warmer.']); // our own messages and production remarks stay out
+  assert.match(items[0].label, /geen voorstel past/);
+  assert.match(items[2].label, /via telefoon/);
+  const c = buildAssistComment(items, 'tagline behouden');
+  assert.match(c, /Graag iets korter/);
+  assert.match(c, /Extra aanwijzing van TFA: tagline behouden/);
+  assert.ok(c.length <= 1000);
+  const long = buildAssistComment([{ text: 'x'.repeat(2000) }, { text: 'y'.repeat(2000) }, { text: 'z'.repeat(2000) }], '');
+  assert.ok(long.length <= 1000);
+  assert.deepEqual(clientScriptFeedback({ messages: '[]' }), []);
+});

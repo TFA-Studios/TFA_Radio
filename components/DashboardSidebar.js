@@ -12,6 +12,7 @@ import AppBadge from './AppBadge';
 const NAV_ITEMS = [
   { key: 'dashboard', href: '/dashboard', label: 'Dashboard' },
   { key: 'library', href: '/dashboard/library', label: 'Bibliotheek' },
+  { key: 'companies', href: '/dashboard/companies', label: 'Bedrijven' },
   { key: 'agencies', href: '/dashboard/agencies', label: 'Agentschappen' },
   { key: 'prompt', href: '/dashboard/prompt', label: 'AI-prompt' },
   { key: 'reports', href: '/dashboard/reports', label: 'Rapporten' },
@@ -22,6 +23,7 @@ const NAV_ITEMS = [
 const ICONS = {
   dashboard: <><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /></>,
   library: <><path d="M9 18V5l12-2v13" /><circle cx="6" cy="18" r="3" /><circle cx="18" cy="16" r="3" /></>,
+  companies: <><path d="M3 21h18M5 21V8l7-4 7 4v13M9 21v-5h6v5M9 11h.01M15 11h.01" /></>,
   agencies: <><rect x="4" y="3" width="16" height="18" rx="2" /><path d="M9 7h.01M15 7h.01M9 11h.01M15 11h.01M9 15h.01M15 15h.01M10 21v-3h4v3" /></>,
   prompt: <><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0" /><circle cx="16" cy="6" r="2" /><circle cx="10" cy="12" r="2" /><circle cx="18" cy="18" r="2" /></>,
   reports: <><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" /></>,

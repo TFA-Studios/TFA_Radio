@@ -8,6 +8,7 @@ import { useBrief } from '../../../../components/useBrief';
 import { parseReviewRounds, currentReviewRound, briefStageOf, formatRoundLabel, formatDateTime, revisionDisclaimerText, agencyNameOf } from '../../../../components/flowData';
 import PartnerBadge, { PartnerWatermark, usePartnerTitle, spotflowOffsetFor, partnerLogoOf } from '../../../../components/PartnerBadge';
 import StudioPhotoLoop from '../../../../components/StudioPhotoLoop';
+import ClientMessages from '../../../../components/ClientMessages';
 
 // Post-production review — reached via a private link emailed to the
 // client once a producer pastes a Frame.io link from the dashboard (see
@@ -599,6 +600,9 @@ function Shell({ companyName, firstName, children, agencyName, brief }) {
         <StudioPhotoLoop height={140} borderRadius={14} caption={null} />
         <div style={{ height: 22 }} />
         {children}
+        {/* The conversation with TFA, on every state of this page, so a client
+            always has somewhere to ask or answer inside SpotFlow. */}
+        {brief && brief.id && <ClientMessages briefId={brief.id} />}
         {/* Shown unconditionally, on every state of this page (busy, in
             review, approved) — not just once in the Voorwaarden the client
             agreed to before submitting — so the included-rounds expectation
