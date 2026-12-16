@@ -7,9 +7,9 @@ import { formatShortDateTime } from './flowData';
 import { SNAPSHOT_KINDS } from '../lib/snapshotKinds.js';
 import { EMAIL_STATUS_LABELS, EMAIL_PROBLEM_STATUSES } from '../lib/emailStatus.js';
 
-const card = { background: '#FFFFFF', border: '1px solid #E3E0D5', borderRadius: 12, padding: '14px 16px', boxShadow: '0 1px 6px rgba(29,29,29,.05)' };
+const card = { background: '#FFFFFF', border: '1px solid #ECE9DF', borderRadius: 12, padding: '20px 22px' };
 const btn = { border: '1px solid #D2CFC8', background: '#fff', borderRadius: 8, padding: '7px 12px', fontSize: 12.5, fontWeight: 600, cursor: 'pointer', color: '#1D1D1D' };
-const title = { fontSize: 13, fontWeight: 700, color: '#1D1D1D', margin: '0 0 6px' };
+const title = { fontSize: 12, fontWeight: 500, color: '#6B675D', textTransform: 'uppercase', letterSpacing: '.06em', margin: '0 0 14px' };
 
 function useJson(url, version) {
   const [data, setData] = useState(null);
@@ -90,7 +90,7 @@ export function EmailStatusPanel({ briefId, onlyProblems, onOpenHistory }) {
   const rows = data;
   return (
     <section style={{ ...card, ...(onlyProblems ? { border: '1px solid #E3B8AF', background: '#FBF3F1' } : {}) }}>
-      <h3 style={{ ...title, color: onlyProblems ? '#8A2E1E' : '#1D1D1D' }}>{onlyProblems ? 'Let op: een e-mail aan deze klant is niet aangekomen' : 'E-mails aan deze klant'}</h3>
+      <h3 style={{ ...title, color: onlyProblems ? '#8A2E1E' : '#6B675D' }}>{onlyProblems ? 'Let op: een e-mail aan deze klant is niet aangekomen' : 'E-mails aan deze klant'}</h3>
       {!onlyProblems && (
         <div style={{ fontSize: 12, color: '#5C5850', lineHeight: 1.5, marginBottom: 8 }}>
           &ldquo;Afgeleverd&rdquo; betekent dat de mailserver van de klant de e-mail heeft aangenomen. Of hij in de inbox of in de spamfolder terechtkomt, kan niemand van buitenaf zien. Staat er na een paar minuten alleen &ldquo;Verstuurd&rdquo;, dan ontbreekt de bevestiging (controleer de webhook in Resend).

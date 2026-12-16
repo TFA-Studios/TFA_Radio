@@ -168,8 +168,8 @@ export default async function ReportsPage({ searchParams }) {
         <form
           method="get"
           style={{
-            display: 'flex', alignItems: 'flex-end', gap: 10, flexWrap: 'wrap', marginBottom: 24,
-            background: '#FFFFFF', borderRadius: 8, padding: '14px 16px', border: '1px solid #D2CFC8',
+            display: 'flex', alignItems: 'flex-end', gap: 10, flexWrap: 'wrap', marginBottom: 20,
+            background: '#FFFFFF', borderRadius: 12, padding: '14px 16px', border: '1px solid #D2CFC8', boxShadow: '0 1px 8px rgba(29,29,29,.07)',
           }}
         >
           <div>

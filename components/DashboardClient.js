@@ -1074,7 +1074,7 @@ function ExtraVoices({ brief, poolVoices, PlayBtn, Progress, onUpdated }) {
   const options = known.filter((v) => !used.has(String(v.name).toLowerCase()));
   const add = () => { const name = draft.trim(); if (!name || busy) return; save(list.concat([{ name }])); };
   return (
-    <div style={{ marginTop: 16, paddingTop: 14, borderTop: '1px dashed #E4E0D2' }}>
+    <div style={{ marginTop: 20, paddingTop: 20, borderTop: '1px solid #ECE9DF' }}>
       <div style={{ ...META_TEXT, fontWeight: 600, marginBottom: 8 }}>Extra stemmen</div>
       {list.map((v) => {
         const match = poolVoices ? poolVoices.find((x) => x.id === v.id) : null;
@@ -1267,6 +1267,9 @@ function ScriptAuditPanel({ brief, cardStyle, onUpdated, onMessage }) {
   const [confirmWithdraw, setConfirmWithdraw] = useState(false);
   // What the client told us about the script (their reply, or messages in SpotFlow), and the AI draft built from it.
   const feedbackItems = clientScriptFeedback(brief);
+  // The reply to our counter proposal already has its own card further down; the purple card lists the rest.
+  const replyShownBelow = status === 'pending' && !!brief.scriptAuditReply;
+  const shownFeedback = feedbackItems.filter((it) => !(it.source === 'reply' && replyShownBelow));
   const [assistExtra, setAssistExtra] = useState('');
   const [assistBusy, setAssistBusy] = useState(false);
   const [assistNote, setAssistNote] = useState(null);
@@ -1347,10 +1350,10 @@ function ScriptAuditPanel({ brief, cardStyle, onUpdated, onMessage }) {
       <div style={{ ...META_TEXT, marginBottom: 10 }}>
         {feedbackOnly ? 'De klant liet het script staan, maar schreef ons er iets over. Lees het hieronder en kies: akkoord, een bericht, of een tegenvoorstel.' : 'De klant paste het script aan na onze voorstellen en weet dat het pas definitief is na jouw controle.'}
       </div>
-      {feedbackItems.length > 0 && status !== 'approved' && (
+      {shownFeedback.length > 0 && status !== 'approved' && (
         <div style={{ margin: '0 0 14px', border: '1px solid #D5CBEC', background: '#F6F2FC', borderRadius: 10, padding: '12px 14px' }}>
           <div style={{ fontSize: 12.5, fontWeight: 700, marginBottom: 6, color: '#4C3A7A' }}>Wat de klant zei over het script</div>
-          {feedbackItems.map((it, i) => (
+          {shownFeedback.map((it, i) => (
             <div key={i} style={{ fontSize: 13, lineHeight: 1.55, whiteSpace: 'pre-wrap', marginTop: i ? 8 : 0 }}>
               <span style={{ fontSize: 11.5, color: '#6B675D' }}>{it.label}{it.at ? ' · ' + formatShortDateTime(it.at) : ''}: </span>{it.text}
             </div>
@@ -2268,11 +2271,23 @@ export default function DashboardClient({ briefs, readOnly = false }) {
     const next = pendingBriefsRef.current;
     if (!next || typeof document === 'undefined') return;
     const el = document.activeElement;
-    const typing = el && (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT' || el.tagName === 'SELECT' || el.isContentEditable);
+    // The message box keeps its own draft, so the thread above it may refresh while someone types a reply.
+    const typing = el && (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT' || el.tagName === 'SELECT' || el.isContentEditable) && !el.closest('[data-live-refresh]');
     if (typing || metaBusyRef.current) return;
     pendingBriefsRef.current = null;
     setRows(next);
   }
+  // The brief window shows its own copy of the brief. When the refreshed list
+  // holds a newer version of that brief (a client message or reply, a colleague's
+  // change), show that one, so nothing in the open window goes stale.
+  useEffect(() => {
+    setSelected((cur) => {
+      if (!cur) return cur;
+      const fresh = rows.find((b) => b.id === cur.id);
+      if (!fresh || !fresh.updatedAt || !cur.updatedAt) return cur;
+      return new Date(fresh.updatedAt).getTime() > new Date(cur.updatedAt).getTime() ? { ...cur, ...fresh } : cur;
+    });
+  }, [rows]);
   useEffect(() => {
     if (readOnly || typeof document === 'undefined') return undefined;
     const tick = (force) => {
@@ -2660,7 +2675,7 @@ export default function DashboardClient({ briefs, readOnly = false }) {
             />
           )}
         </div>
-        <div style={{ marginTop: 22, paddingTop: 22, borderTop: '1px solid #ECE9DF' }}>
+        <div style={{ marginTop: 20, paddingTop: 20, borderTop: '1px solid #ECE9DF' }}>
           <ModalSectionTitle>Muziek</ModalSectionTitle>
           {!tracks.length ? dash : (
             <div style={{ display: 'flex', flexDirection: 'column' }}>
@@ -3421,7 +3436,7 @@ export default function DashboardClient({ briefs, readOnly = false }) {
                       role="tab"
                       aria-selected={active}
                       className="tfa-modal-tab"
-                      onClick={() => { setModalTab(t.key); if (modalBodyRef.current) modalBodyRef.current.scrollTop = 0; }}
+                      onClick={(e) => { setModalTab(t.key); if (modalBodyRef.current) modalBodyRef.current.scrollTop = 0; if (e.currentTarget.scrollIntoView) e.currentTarget.scrollIntoView({ inline: 'nearest', block: 'nearest' }); }}
                       style={{
                         border: 0, borderBottom: '2px solid ' + (active ? '#E6C858' : 'transparent'), background: 'none', borderRadius: 0,
                         padding: '8px 0 11px', fontSize: 14, fontWeight: active ? 500 : 400, cursor: 'pointer', whiteSpace: 'nowrap', flex: 'none',
@@ -3670,6 +3685,7 @@ export default function DashboardClient({ briefs, readOnly = false }) {
                 </div>
               )}
 
+              {readOnly && (
               <div style={{ ...refCardStyle, gridColumn: '1 / -1' }}>
                 <ModalSectionTitle>Over het bedrijf</ModalSectionTitle>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 8 }}>
@@ -3683,6 +3699,7 @@ export default function DashboardClient({ briefs, readOnly = false }) {
                   </Field>
                 </div>
               </div>
+              )}
 
               <div style={refCardStyle}>
                 <ModalSectionTitle>Contact</ModalSectionTitle>
@@ -3722,9 +3739,14 @@ export default function DashboardClient({ briefs, readOnly = false }) {
               <div style={{ gridColumn: '1 / -1', display: 'flex', flexWrap: 'wrap', gap: '2px 18px', fontSize: 12, color: '#6B675D', padding: '0 4px' }}>
                 <span>Aangemaakt {formatShortDateTime(selected.createdAt)}</span>
                 {selected.submittedAt && <span>Verzonden {formatShortDateTime(selected.submittedAt)}</span>}
+                {!readOnly && (
+                  <button type="button" onClick={() => { setModalTab('briefing'); if (modalBodyRef.current) modalBodyRef.current.scrollTop = 0; }} style={{ marginLeft: 'auto', border: 0, background: 'none', padding: 0, font: 'inherit', color: '#383209', fontWeight: 600, textDecoration: 'underline', cursor: 'pointer' }}>
+                    Alle antwoorden van de klant: Briefing →
+                  </button>
+                )}
               </div>
 
-              {selected.audience && (
+              {readOnly && selected.audience && (
                 <div style={{ ...refCardStyle, gridColumn: '1 / -1' }}>
                   <ModalSectionTitle>Doelgroep</ModalSectionTitle>
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 8 }}>
@@ -3741,7 +3763,7 @@ export default function DashboardClient({ briefs, readOnly = false }) {
                 </div>
               )}
 
-              {profileOfBrief(selected).extraQuestions.length > 0 && (
+              {readOnly && profileOfBrief(selected).extraQuestions.length > 0 && (
                 <div style={{ ...refCardStyle, gridColumn: '1 / -1' }}>
                   <ModalSectionTitle>Extra vragen van {agencyNameOf(selected)}</ModalSectionTitle>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -3809,7 +3831,7 @@ export default function DashboardClient({ briefs, readOnly = false }) {
                   </div>
                 </div>
 
-                <div style={{ marginTop: 16, paddingTop: 14, borderTop: '1px solid #ECE9DF' }}>
+                <div style={{ marginTop: 20, paddingTop: 20, borderTop: '1px solid #ECE9DF' }}>
                   <div style={{ fontSize: 12, fontWeight: 500, color: '#5C5850', marginBottom: 8 }}>
                     Interne notities <span style={{ opacity: 0.7 }}>(niet zichtbaar voor de klant)</span>
                   </div>
@@ -4067,6 +4089,14 @@ export default function DashboardClient({ briefs, readOnly = false }) {
           .tfa-stats-grid > * { padding: 10px 11px !important; }
           .tfa-stats-grid .tfa-stat-label { font-size: 11px !important; gap: 5px !important; }
           .tfa-stats-grid .tfa-stat-num { font-size: 22px !important; margin-top: 2px !important; }
+        }
+        .tfa-modal-grid > div:empty { display: none; }
+        @media (max-width: 560px) {
+          .tfa-modal-tabs { gap: 12px !important; }
+          .tfa-modal-tab { font-size: 13px !important; }
+        }
+        @media (max-width: 420px) {
+          .tfa-modal-tabs { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 22px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 22px), transparent); padding-right: 22px; }
         }
         .tfa-dash-table { font-variant-numeric: tabular-nums; }
         .tfa-dash-table select, .tfa-dash-table button, .tfa-dash-table input { font-family: inherit; }

@@ -65,7 +65,7 @@ export default function MessagesPanel({ brief, cardStyle, initialTopic, onUpdate
   }
 
   return (
-    <div style={cardStyle}>
+    <div style={cardStyle} data-live-refresh="1">
       <div style={{ fontSize: 12, color: '#5C5850', lineHeight: 1.55, marginBottom: 14 }}>
         Alles wat je de klant wilt laten weten schrijf je hier, zodat het gesprek in SpotFlow blijft. De klant krijgt een korte e-mail met een link naar de eigen pagina en reageert daar. Antwoorden per e-mail worden niet gelezen.
       </div>
@@ -100,13 +100,20 @@ export default function MessagesPanel({ brief, cardStyle, initialTopic, onUpdate
         aria-label="Bericht aan de klant"
         style={field}
       />
+      {text.length >= MAX_MESSAGE_LENGTH - 500 && (
+        <div style={{ fontSize: 12, marginTop: 4, textAlign: 'right', color: text.length >= MAX_MESSAGE_LENGTH ? '#B03A2E' : '#767167' }}>
+          {text.length} / {MAX_MESSAGE_LENGTH} tekens{text.length >= MAX_MESSAGE_LENGTH ? ': langer kan niet, de rest wordt niet meegestuurd' : ''}
+        </div>
+      )}
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 10, flexWrap: 'wrap' }}>
         <select value={topic} onChange={(e) => setTopic(e.target.value)} aria-label="Onderwerp" style={selectSty}>
           {Object.keys(MESSAGE_TOPICS).map((k) => <option key={k} value={k}>{MESSAGE_TOPICS[k]}</option>)}
         </select>
         <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, color: hasEmail ? '#1D1D1D' : '#9A958A' }}>
           <input type="checkbox" checked={notify && hasEmail} disabled={!hasEmail} onChange={(e) => setNotify(e.target.checked)} />
-          E-mailmelding naar de klant
+          {hasEmail
+            ? 'E-mailmelding naar ' + (brief.contactPerson ? String(brief.contactPerson).trim() + ' (' + String(brief.contactEmail).trim() + ')' : String(brief.contactEmail).trim())
+            : 'E-mailmelding (geen e-mailadres bekend)'}
         </label>
         <button
           type="button"
