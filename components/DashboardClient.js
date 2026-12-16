@@ -1669,6 +1669,8 @@ export default function DashboardClient({ briefs, readOnly = false }) {
   const [exportDone, setExportDone] = useState(false);
   // Third view next to the dashboard and the archive: briefs marked as test.
   const [showTests, setShowTests] = useState(false);
+  // Fourth view: briefs the client started but never sent. They stay out of the dashboard until the client sends them.
+  const [showDrafts, setShowDrafts] = useState(false);
   const [archiveBusy, setArchiveBusy] = useState(false);
   const [remindBusy, setRemindBusy] = useState(false);
   const [doneFilter, setDoneFilter] = useState('all'); // 'all' = alles, 'open' = te factureren
@@ -2431,6 +2433,9 @@ export default function DashboardClient({ briefs, readOnly = false }) {
             <span role="img" aria-label="Nieuw, nog niet bekeken" title="Nieuw: nog niet bekeken" style={{ width: 7, height: 7, borderRadius: '50%', background: '#D4AE2E', flex: 'none' }} />
           )}
           <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={b.companyName || undefined}>{b.companyName || 'Nog geen bedrijfsnaam'}</span>
+          {ctx.draftView && b.companyName && (
+            <span style={{ flex: 'none', fontSize: 11, fontWeight: 600, color: '#383209', background: '#FBF0C8', borderRadius: 999, padding: '1px 8px' }}>Naam ingevuld</span>
+          )}
           </span>
         </div>
       ),
@@ -2570,7 +2575,17 @@ export default function DashboardClient({ briefs, readOnly = false }) {
   const inMainTable = (b) => readOnly || b.isTest || !b.deliveredAt;
   const archivedCount = useMemo(() => rows.filter((b) => !!b.archivedAt && !b.isTest && inMainTable(b)).length, [rows, readOnly]);
   const testCount = useMemo(() => rows.filter((b) => !!b.isTest).length, [rows]);
-  const scopeRows = useMemo(() => rows.filter((b) => inMainTable(b) && (showTests ? !!b.isTest : !b.isTest && (showArchived ? !!b.archivedAt : !b.archivedAt))), [rows, showArchived, showTests, readOnly]);
+  // Never sent by the client (staff only; agency logins keep seeing their clients' unfinished briefs).
+  const isDraft = (b) => !readOnly && !b.submittedAt;
+  const draftCount = useMemo(() => rows.filter((b) => !b.isTest && !b.archivedAt && isDraft(b)).length, [rows, readOnly]);
+  const scopeRows = useMemo(() => rows.filter((b) => {
+    if (!inMainTable(b)) return false;
+    if (showTests) return !!b.isTest;
+    if (b.isTest) return false;
+    if (showDrafts) return !b.archivedAt && isDraft(b);
+    if (showArchived) return !!b.archivedAt;
+    return !b.archivedAt && !isDraft(b);
+  }), [rows, showArchived, showTests, showDrafts, readOnly]);
 
   const filtered = useMemo(() => {
     const ms = rangeToMs(range);
@@ -2809,7 +2824,7 @@ export default function DashboardClient({ briefs, readOnly = false }) {
         {!readOnly && (
           <>
             <span aria-hidden="true" style={{ width: 1, height: 22, background: '#D8D4C8', margin: '0 6px' }} />
-            {!showTests && (
+            {!showTests && !showDrafts && (
               <button
                 type="button"
                 onClick={() => { setShowArchived((v) => !v); setCleanupOpen(false); setPage(1); setCheckedIds(new Set()); }}
@@ -2818,7 +2833,16 @@ export default function DashboardClient({ briefs, readOnly = false }) {
                 {showArchived ? '← Terug naar dashboard' : `Archief (${archivedCount})`}
               </button>
             )}
-            {!showArchived && (testCount > 0 || showTests) && (
+            {!showArchived && !showTests && (draftCount > 0 || showDrafts) && (
+              <button
+                type="button"
+                onClick={() => { setShowDrafts((v) => !v); setCleanupOpen(false); setPage(1); setCheckedIds(new Set()); }}
+                style={{ border: '1px solid #C9C5B9', borderRadius: 999, padding: '7px 14px', fontSize: 12.5, cursor: 'pointer', background: showDrafts ? '#1D1D1D' : '#FFFFFF', color: showDrafts ? '#FFFFFF' : '#5C5850' }}
+              >
+                {showDrafts ? '← Terug naar dashboard' : `Concepten (${draftCount})`}
+              </button>
+            )}
+            {!showArchived && !showDrafts && (testCount > 0 || showTests) && (
               <button
                 type="button"
                 onClick={() => { setShowTests((v) => !v); setCleanupOpen(false); setPage(1); setCheckedIds(new Set()); }}
@@ -2827,7 +2851,7 @@ export default function DashboardClient({ briefs, readOnly = false }) {
                 {showTests ? '← Terug naar dashboard' : `Tests (${testCount})`}
               </button>
             )}
-            {!showArchived && !showTests && (
+            {!showArchived && !showTests && !showDrafts && (
               <button
                 type="button"
                 onClick={() => { setCleanupOpen((v) => !v); setExportDone(false); setArchiveError(''); }}
@@ -2866,7 +2890,7 @@ export default function DashboardClient({ briefs, readOnly = false }) {
         </div>
       </div>
 
-      {!readOnly && cleanupOpen && !showArchived && !showTests && (
+      {!readOnly && cleanupOpen && !showArchived && !showTests && !showDrafts && (
         <div style={{ ...cardStyle, marginBottom: 20, border: '1.5px solid #E6C858', background: '#FBF9EC' }}>
           <div style={{ fontSize: 13.5, fontWeight: 700, marginBottom: 6 }}>Dashboard opruimen</div>
           <div style={{ fontSize: 12.5, color: '#5C5850', lineHeight: 1.55, marginBottom: 12 }}>
@@ -2897,6 +2921,12 @@ export default function DashboardClient({ briefs, readOnly = false }) {
         </div>
       )}
 
+      {!readOnly && showDrafts && (
+        <div style={{ ...cardStyle, marginBottom: 20, fontSize: 12.5, color: '#5C5850', lineHeight: 1.55 }}>
+          Je bekijkt de concepten ({searched.length}): briefs die de klant is begonnen maar nog niet heeft verstuurd. Ze tellen niet mee in de tegels of in Nakijken (daarom staan de tegels hier verborgen) en komen vanzelf in het dashboard zodra de klant de brief verstuurt. Er wordt niets verwijderd. Vink briefs aan om ze te archiveren.
+        </div>
+      )}
+
       {!readOnly && showTests && (
         <div style={{ ...cardStyle, marginBottom: 20, fontSize: 12.5, color: '#5C5850', lineHeight: 1.55 }}>
           Je bekijkt de testbriefs ({searched.length}). Ze tellen niet mee in rapporten, de export, de tegels en Slack. Vink briefs aan om ze weer als gewone brief te markeren of definitief te verwijderen.
@@ -2919,7 +2949,7 @@ export default function DashboardClient({ briefs, readOnly = false }) {
       )}
 
       <div
-        style={{ display: 'grid', gridTemplateColumns: `repeat(${Math.min(STAT_TILE_DEFS.filter((d) => visibleStatTiles.includes(d.key)).length + 1, 6)}, 1fr)`, gap: 14, marginBottom: 26 }}
+        style={{ display: showDrafts ? 'none' : 'grid', gridTemplateColumns: `repeat(${Math.min(STAT_TILE_DEFS.filter((d) => visibleStatTiles.includes(d.key)).length + 1, 6)}, 1fr)`, gap: 14, marginBottom: 26 }}
         className="tfa-stats-grid"
       >
         <div style={{ ...cardStyle, padding: '13px 16px' }}>
@@ -2943,7 +2973,7 @@ export default function DashboardClient({ briefs, readOnly = false }) {
         ))}
       </div>
 
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginTop: -14, marginBottom: 18 }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginTop: showDrafts ? 0 : -14, marginBottom: 18 }}>
         {activeTile ? (
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, color: '#5C5850' }}>
             Gefilterd op <b style={{ color: (STAT_TILE_DEFS.find((t) => t.key === activeTile) || {}).color }}>{(STAT_TILE_DEFS.find((t) => t.key === activeTile) || {}).label}</b>
@@ -3077,7 +3107,7 @@ export default function DashboardClient({ briefs, readOnly = false }) {
             </thead>
             <tbody>
               {pageItems.map((b) => {
-                const ctx = { due: deliveryDeadlineMeta(b, b.status), unseen: isUnseenBrief(b), reminder: readOnly ? null : reminderState(b) };
+                const ctx = { due: deliveryDeadlineMeta(b, b.status), unseen: isUnseenBrief(b), draftView: showDrafts, reminder: readOnly ? null : reminderState(b) };
                 return (
                   <tr key={b.id} onClick={() => handleOpenBrief(b)} onKeyDown={(e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) { e.preventDefault(); handleOpenBrief(b); } }} tabIndex={0} aria-label={'Open brief van ' + (b.companyName || 'klant')} className="tfa-dash-row" data-unseen={ctx.unseen ? '1' : undefined} style={{ cursor: 'pointer' }}>
                     {!readOnly && (
@@ -3095,7 +3125,7 @@ export default function DashboardClient({ briefs, readOnly = false }) {
               })}
               {pageItems.length === 0 && (
                 <tr>
-                  <td colSpan={activeColumns.length + (readOnly ? 0 : 1)} style={{ padding: '44px 16px', textAlign: 'center', color: '#6B675D' }}>Geen briefs gevonden.</td>
+                  <td colSpan={activeColumns.length + (readOnly ? 0 : 1)} style={{ padding: '44px 16px', textAlign: 'center', color: '#6B675D' }}>{showDrafts ? 'Geen concepten.' : 'Geen briefs gevonden.'}</td>
                 </tr>
               )}
             </tbody>
@@ -3112,7 +3142,7 @@ export default function DashboardClient({ briefs, readOnly = false }) {
         )}
       </div>
 
-      {!readOnly && !showArchived && !showTests && reviewQueue.length > 0 && (
+      {!readOnly && !showArchived && !showTests && !showDrafts && reviewQueue.length > 0 && (
         <section aria-labelledby="tfa-review-title" style={{ marginTop: 34 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
             <h2 id="tfa-review-title" style={{ fontSize: 16, fontWeight: 600, margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
