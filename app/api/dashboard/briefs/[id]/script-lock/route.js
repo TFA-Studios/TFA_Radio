@@ -3,6 +3,7 @@ import { requireStaffApi, getViewer } from '../../../../../../lib/access';
 import { getBrief, selectScriptVersion, saveEdit, saveScriptAudit, saveStaffFields, updateBrief, addBriefMessage, logBriefEvent } from '../../../../../../lib/db';
 import { buildMessage } from '../../../../../../lib/messages';
 import { sendScriptLockedEmail } from '../../../../../../lib/email';
+import { variationsPhaseOf } from '../../../../../../lib/variationsFlow.js';
 
 // Staff only. TFA locks the script on the client's behalf once it was agreed
 // in Berichten (or by phone): the client does not have to press Akkoord again,
@@ -49,13 +50,15 @@ export async function POST(request, { params }) {
   const locked = mainOf(brief);
   await logBriefEvent(params.id, { actor: 'tfa', type: 'script_locked', text: 'TFA zette het script vast namens de klant', who: viewer.email || '', detail: (note ? 'Afspraak: ' + note + '\n\n' : '') + locked });
 
+  // On a brief where the variations still have to be written, the client waits for them.
+  const variationsNext = variationsPhaseOf(brief) === 'make';
   const message = buildMessage({ from: 'tfa', who: viewer.email ? viewer.email.split('@')[0] : 'TFA', topic: 'script',
-    text: 'We hebben het script vastgezet zoals we het hebben besproken:\n\n' + locked + '\n\nJe kunt nu verder met de stem en de muziek.' });
+    text: 'We hebben het script vastgezet zoals we het hebben besproken:\n\n' + locked + '\n\n' + (variationsNext ? 'We maken nu de variaties en laten het je weten zodra ze klaarstaan.' : 'Je kunt nu verder met de stem en de muziek.') });
   let emailed = false;
   if (message) {
     await addBriefMessage(params.id, message);
     if (body.notify !== false) {
-      try { emailed = !!(await sendScriptLockedEmail(brief, locked, origin(request), origin(request) + '/dashboard?brief=' + params.id)); }
+      try { emailed = !!(await sendScriptLockedEmail(brief, locked, origin(request), origin(request) + '/dashboard?brief=' + params.id, { variationsNext })); }
       catch (err) { console.error('[script-lock] email failed:', err && err.message); }
     }
   }

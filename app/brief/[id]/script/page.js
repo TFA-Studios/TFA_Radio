@@ -126,6 +126,8 @@ export default function ScriptPage({ params }) {
           body: JSON.stringify({ scriptApproved: true }),
         });
       } catch (e) {}
+      // TFA writes the variations after the client chose: wait on the status page.
+      if (['choosing', 'make', 'review'].includes(brief.variationsPhase)) { router.push(`/brief/${id}/review`); return; }
       router.push(`/brief/${id}/script/variations${returnToOverview ? '?from=overview' : ''}`);
       return;
     }
@@ -173,6 +175,7 @@ export default function ScriptPage({ params }) {
 
   let approveLabel;
   if (!hasVariation) approveLabel = returnToOverview ? 'Terug naar overzicht' : (lockedByTfa ? 'Verder naar de stem →' : 'Akkoord, verder naar de stem');
+  else if (['choosing', 'make', 'review'].includes(brief.variationsPhase)) approveLabel = scriptApproved ? 'Naar de status →' : 'Akkoord';
   else if (!scriptApproved) approveLabel = 'Akkoord, verder naar de variatie' + (variationCount > 1 ? 's' : '');
   else approveLabel = 'Verder naar de variatie' + (variationCount > 1 ? 's' : '') + ' →';
 

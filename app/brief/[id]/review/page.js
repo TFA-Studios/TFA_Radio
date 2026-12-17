@@ -113,7 +113,32 @@ export default function ReviewPage({ params }) {
       // Once the script is approved (by the client, or locked by TFA after a
       // talk in Berichten) the next job is voice and music, not the script.
       const scriptDone = !!(brief.scriptApproved || brief.scriptLockedAt);
-      view = scriptDone ? {
+      // Main script approved, TFA is writing or checking the variations.
+      const waitVars = scriptDone && ['make', 'review'].includes(brief.variationsPhase);
+      // Variations just released: look at them before voice and music.
+      const seeVars = scriptDone && brief.variationsPhase === 'released' && brief.needsVariations && !brief.selectedVoiceId;
+      view = waitVars ? {
+        kicker: 'Script akkoord',
+        title: 'TFA maakt de variaties',
+        body: 'Je hoofdscript staat vast. We schrijven nu de variaties erbij en je krijgt een e-mail zodra ze klaarstaan. Daarna kies je de stem en de muziek.',
+        stages: [
+          { label: 'Brief verstuurd', detail: 'Jouw brief is bij TFA binnen.', state: 'done' },
+          { label: 'Script akkoord', detail: 'Het hoofdscript staat vast.', state: 'done' },
+          { label: 'Variaties', detail: 'TFA schrijft en controleert de variaties.', state: 'active' },
+          { label: 'Stem & muziek', detail: 'Daarna kies je de stem en de muziek en bevestig je alles.', state: 'upcoming' },
+        ],
+      } : seeVars ? {
+        kicker: 'Variaties klaar',
+        title: 'Je variaties staan klaar',
+        body: 'We hebben de variaties geschreven bij je gekozen script. Bekijk ze en geef aan of ze akkoord zijn.',
+        cta: { label: 'Bekijk de variaties', href: `/brief/${id}/script/variations` },
+        stages: [
+          { label: 'Brief verstuurd', detail: 'Jouw brief is bij TFA binnen.', state: 'done' },
+          { label: 'Script akkoord', detail: 'Het hoofdscript staat vast.', state: 'done' },
+          { label: 'Variaties', detail: 'De variaties staan voor je klaar.', state: 'active' },
+          { label: 'Stem & muziek', detail: 'Daarna kies je de stem en de muziek en bevestig je alles.', state: 'upcoming' },
+        ],
+      } : scriptDone ? {
         kicker: 'Script vastgezet',
         title: 'Je script staat vast',
         body: brief.scriptLockedAt

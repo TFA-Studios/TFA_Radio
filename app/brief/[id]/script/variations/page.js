@@ -85,6 +85,18 @@ export default function ScriptVariationsPage({ params }) {
     );
   }
 
+  // TFA writes the variations after the client chose: until they are
+  // released there is nothing to look at.
+  if (['make', 'review'].includes(brief.variationsPhase)) {
+    return (
+      <StepShell briefId={id} current={4} brief={brief} bigNum="04" kicker="Script goedgekeurd" title="Jouw variaties" backHref={`/brief/${id}/script`} backLabel="Terug naar je script">
+        <div style={{ background: '#F6F4EC', border: '1px solid #E3DFD2', borderRadius: 12, padding: '14px 16px', fontSize: 13.5, color: '#1D1D1D', lineHeight: 1.6 }}>
+          <strong>TFA bereidt de variaties voor.</strong> Je krijgt een e-mail zodra ze klaarstaan. Daarna kun je ze bekijken en verder met de stem en de muziek.
+        </div>
+      </StepShell>
+    );
+  }
+
   const spotLength = brief.hoofdspotLength || '20';
   const variationCount = variationsCountOf(brief);
   const scriptText = brief.editedScript !== null && brief.editedScript !== undefined ? brief.editedScript : (brief.generatedScript || '');

@@ -1,7 +1,7 @@
 import { requireStaffApi } from '../../../../../../lib/access';
 import { NextResponse } from 'next/server';
 import { waitUntil } from '@vercel/functions';
-import { getBrief, saveScriptDrafts, updateScriptDraft, releaseScripts, editScriptProposals, logBriefEvent, setScriptJob } from '../../../../../../lib/db';
+import { getBrief, saveScriptDrafts, updateScriptDraft, releaseScripts, editScriptProposals, saveStaffFields, logBriefEvent, setScriptJob } from '../../../../../../lib/db';
 import { beginScriptJob, runScriptJob } from '../../../../../../lib/scriptJobs';
 import { describeProposal, describeProposals, describeScript } from '../../../../../../lib/eventLog';
 import { jobState } from '../../../../../../lib/scriptJobState';
@@ -9,7 +9,8 @@ import { releasePlan, isSending, MAX_DRAFTS, MAX_SEND } from '../../../../../../
 import { sendScriptsReadyEmail } from '../../../../../../lib/email';
 import { wasReleasedBefore } from '../../../../../../components/statusIndicators';
 import { parseJsonArray } from '../../../../../../lib/jsonArray.js';
-import { variationsGate, variationsRequired } from '../../../../../../lib/variationsGate.js';
+import { variationsGate, variationsRequired, hasVariations } from '../../../../../../lib/variationsGate.js';
+import { variationsCountOf } from '../../../../../../components/flowData.js';
 
 // Producer-only — gated by middleware.js (isProtectedRoute matches
 // /api/dashboard/(.*)). The producer's side of the "copywriter" workflow:
@@ -113,8 +114,17 @@ export async function POST(request, { params }) {
   }
 
   if (action === 'variations') {
-    if (brief.scriptsReleasedAt) return NextResponse.json({ error: 'already_released', message: 'De scripts zijn al vrijgegeven aan de klant.' }, { status: 409 });
     if (!variationsRequired(brief)) return NextResponse.json({ error: 'not_needed', message: 'De klant vroeg geen variaties.' }, { status: 400 });
+    // After release the variations are written for the main script the client
+    // approved (only on briefs released without variations).
+    if (brief.scriptsReleasedAt) {
+      if (brief.variationsAfterChoice !== '1') return NextResponse.json({ error: 'already_released', message: 'De scripts zijn al vrijgegeven aan de klant.' }, { status: 409 });
+      if (!brief.scriptApproved) return NextResponse.json({ error: 'not_chosen', message: 'De klant heeft nog geen hoofdspot goedgekeurd.' }, { status: 409 });
+      const job = { kind: 'variations', versionIds: [], comment: typeof body.comment === 'string' ? body.comment.trim().slice(0, 1000) : '' };
+      if (!(await beginScriptJob(brief, job))) return NextResponse.json({ error: 'busy', message: 'Er wordt al iets geschreven. Even geduld.' }, { status: 409 });
+      waitUntil(runScriptJob(params.id, job));
+      return NextResponse.json((await getBrief(params.id)) || brief, { status: 202 });
+    }
     const history = historyOf(brief);
     const ids = Array.isArray(body.versionIds) ? body.versionIds.filter((x) => history.some((h) => h.id === x)) : [];
     const gate = variationsGate(brief, history);
@@ -147,10 +157,6 @@ export async function POST(request, { params }) {
     if (brief.scriptsReleasedAt) {
       return NextResponse.json({ error: 'already_released', message: 'De scripts zijn al vrijgegeven aan de klant.' }, { status: 409 });
     }
-    const gate = variationsGate(brief, historyOf(brief));
-    if (gate.missing.length) {
-      return NextResponse.json({ error: 'variations_missing', message: 'Maak eerst de variaties voor de voorstellen die naar de klant gaan.' }, { status: 409 });
-    }
     const plan = releasePlan(historyOf(brief));
     if (plan.error) {
       const messages = { nothing_to_send: 'Zet minstens één voorstel op "versturen".', too_many_to_send: 'Je kunt maximaal ' + MAX_SEND + ' voorstellen versturen.' };
@@ -161,6 +167,10 @@ export async function POST(request, { params }) {
     if (!released) {
       return NextResponse.json({ error: 'nothing_to_release', message: 'Er is nog geen script om vrij te geven.' }, { status: 400 });
     }
+    // Mains go out first: when a proposal that goes to the client has no
+    // variations yet, the variations are written after the client chose one.
+    const afterChoice = variationsRequired(brief) && plan.send.some((h) => !hasVariations(h, variationsCountOf(brief)));
+    await saveStaffFields(params.id, { variationsAfterChoice: afterChoice ? '1' : '', variationsReleasedAt: '' });
     const n = plan.send.length;
     await logBriefEvent(params.id, { actor: 'tfa', type: 'released', text: (again ? 'Scripts opnieuw vrijgegeven aan de klant (' : 'Scripts vrijgegeven aan de klant (') + n + ' voorstel' + (n === 1 ? '' : 'len') + (plan.withheld.length ? ', ' + plan.withheld.length + ' niet verstuurd' : '') + ')', detail: describeProposals(plan.send) + (plan.withheld.length ? '\n\n=====\n\nNIET VERSTUURD\n\n' + describeProposals(plan.withheld) : '') });
     let appUrl;

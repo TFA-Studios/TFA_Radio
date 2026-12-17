@@ -7,6 +7,7 @@
 import { scriptCheckState } from './flowData.js';
 import { parseJsonArray } from '../lib/jsonArray.js';
 import { staffUnreadMessages } from '../lib/messages.js';
+import { variationsPhaseOf } from '../lib/variationsFlow.js';
 
 // tone: 'neutral' (nothing to do), 'ok' (done), 'attention' (needs TFA).
 // rank is used for sorting: higher = needs more attention / is further along.
@@ -61,6 +62,10 @@ export function nextStepOf(brief) {
   if (check === 'counter' && brief.productionStatus === 'approved') return { who: 'us', key: 'counter_vs_approved', tab: 'script', label: 'Review goedgekeurd, tegenvoorstel nog open', rank: 9 };
   if (check === 'counter') return { who: 'client', key: 'waiting_counter', tab: 'script', label: 'Wacht op klant: tegenvoorstel', rank: 2 };
   if (!brief.finalizedAt) {
+    // The client chose a main script; the variations are ours to write and check.
+    const vPhase = brief.scriptsReleasedAt ? variationsPhaseOf(brief) : 'none';
+    if (vPhase === 'make') return { who: 'us', key: 'variations_make', tab: 'script', label: 'Variaties maken', rank: 6 };
+    if (vPhase === 'review') return { who: 'us', key: 'variations_review', tab: 'script', label: 'Variaties nakijken en vrijgeven', rank: 6 };
     if (brief.scriptsReleasedAt && brief.scriptLockedAt) return { who: 'client', key: 'waiting_voice', tab: 'script', label: 'Wacht op klant: stem en muziek', rank: 2 };
     return brief.scriptsReleasedAt
       ? { who: 'client', key: 'waiting_script', tab: 'script', label: 'Wacht op klant: scriptkeuze', rank: 2 }

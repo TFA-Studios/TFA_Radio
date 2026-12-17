@@ -869,3 +869,35 @@ test('suggestion: picks are capped, links must be https, the client only sees it
   assert.equal(cleanDemoLink('http://f.io/abc'), null);
 });
 
+
+test('variations after the client chose: phases, status line and what the client may see', async () => {
+  const { variationsPhaseOf, variationsHiddenFromClient, chosenEntryOf } = await import('../lib/variationsFlow.js');
+  const { nextStepOf } = await import('../components/statusIndicators.js');
+  const { toPublicBrief } = await import('../lib/publicBrief.js');
+  const base = { needsVariations: true, variationDetail: JSON.stringify([{ type: 'actie', text: 'a' }, { type: 'actie', text: 'b' }]), submittedAt: '2026-12-01', scriptsReleasedAt: '2026-12-02', variationsAfterChoice: '1', scriptGeneratedAt: 'T1',
+    scriptHistory: JSON.stringify([{ id: 'v1', main: 'Hoofd een', createdAt: 'T0' }, { id: 'v2', main: 'Hoofd twee', createdAt: 'T1' }]) };
+  const phase = (o) => variationsPhaseOf({ ...base, ...o });
+  assert.equal(phase({ needsVariations: false }), 'none');
+  assert.equal(phase({ scriptsReleasedAt: null }), 'drafting');
+  assert.equal(phase({ variationsAfterChoice: '' }), 'legacy');
+  assert.equal(phase({}), 'choosing');
+  assert.equal(chosenEntryOf({ ...base }).id, 'v2');
+  assert.equal(phase({ scriptApproved: true }), 'make');
+  const withVars = JSON.stringify([{ id: 'v2', main: 'Hoofd twee', createdAt: 'T1', variations: ['A', 'B'] }]);
+  assert.equal(phase({ scriptApproved: true, scriptHistory: withVars }), 'review');
+  assert.equal(phase({ scriptApproved: true, scriptHistory: withVars, variationsReleasedAt: '2026-12-03' }), 'released');
+  assert.equal(variationsHiddenFromClient({ ...base, scriptApproved: true }), true);
+  // status line: it is our task while the client waits on us
+  assert.equal(nextStepOf({ ...base, scriptApproved: true }).key, 'variations_make');
+  assert.equal(nextStepOf({ ...base, scriptApproved: true, scriptHistory: withVars }).key, 'variations_review');
+  assert.equal(nextStepOf({ ...base }).key, 'waiting_script');
+  // the client never gets variation text before they are released
+  const pub = toPublicBrief({ ...base, scriptApproved: true, scriptHistory: withVars, generatedVarScript: 'A', variationScripts: JSON.stringify(['A', 'B']) });
+  assert.equal(pub.variationScripts, '[]');
+  assert.equal(pub.generatedVarScript, '');
+  assert.deepEqual(JSON.parse(pub.scriptHistory)[0].variations, []);
+  assert.equal(pub.variationsPhase, 'review');
+  assert.equal(pub.variationsAfterChoice, '');
+  const out = toPublicBrief({ ...base, scriptApproved: true, scriptHistory: withVars, variationsReleasedAt: '2026-12-03', generatedVarScript: 'A', variationScripts: JSON.stringify(['A', 'B']) });
+  assert.equal(JSON.parse(out.variationScripts).length, 2);
+});

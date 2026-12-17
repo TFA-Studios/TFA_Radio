@@ -13,6 +13,7 @@ export async function POST(request, { params }) {
   const brief = await reopenScripts(params.id);
   if (!brief) return NextResponse.json({ error: 'not_available', message: 'Kan de voorstellen niet terugnemen (al bevestigd door de klant?).' }, { status: 409 });
   if (brief.scriptLockedAt) await saveStaffFields(params.id, { scriptLockedAt: '', scriptLockedNote: '' });
+  if (brief.variationsAfterChoice || brief.variationsReleasedAt) await saveStaffFields(params.id, { variationsAfterChoice: '', variationsReleasedAt: '' });
   await logBriefEvent(params.id, { actor: 'tfa', type: 'reopened', text: 'TFA nam de voorstellen terug om nieuwe te schrijven' });
   return NextResponse.json(brief);
 }

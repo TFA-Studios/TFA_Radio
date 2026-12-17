@@ -137,10 +137,15 @@ export default function StepShell({ briefId, current, brief, subtitle, bigNum, k
   // A client TFA pushed a voice and music proposal to may open those two steps
   // (5 and 6) before the script is approved; everything else stays closed.
   const earlyVoiceMusic = !!(brief && brief.suggestionPushedAt) && (current === 5 || current === 6);
+  // The client approved the main script and TFA is still writing or checking
+  // the variations: voice, music and the overview wait until they are released.
+  const waitingForVariations = !!(brief && ['make', 'review'].includes(brief.variationsPhase));
+  const blockedByVariations = waitingForVariations && current >= 5 && !((current === 5 || current === 6) && brief.suggestionPushedAt);
   useEffect(() => {
-    if (guardStage === 'writing' && !earlyVoiceMusic) stageRouter.replace(`/brief/${briefId}/review`);
+    if (blockedByVariations) stageRouter.replace(`/brief/${briefId}/review`);
+    else if (guardStage === 'writing' && !earlyVoiceMusic) stageRouter.replace(`/brief/${briefId}/review`);
     else if (guardStage === 'filling') stageRouter.replace(`/brief/${briefId}/details`);
-  }, [guardStage, briefId, stageRouter, earlyVoiceMusic]);
+  }, [guardStage, briefId, stageRouter, earlyVoiceMusic, blockedByVariations]);
   // Once TFA released the scripts, the contact/delivery/brief steps are
   // history: the sidebar shows them as done but they no longer link back.
   // The overview's own "Wijzig" links stay the one way to correct a detail.
@@ -155,7 +160,7 @@ export default function StepShell({ briefId, current, brief, subtitle, bigNum, k
   // would expect a sub-item to read. Only shown once it actually exists
   // (script approved + variations wanted), same gating the old inline
   // section used.
-  const showVariationsSubnav = !!(brief && brief.scriptApproved && variationsCountOf(brief) > 0);
+  const showVariationsSubnav = !!(brief && brief.scriptApproved && variationsCountOf(brief) > 0 && !['choosing', 'make', 'review'].includes(brief.variationsPhase));
   const onVariationsPage = pathname ? pathname.endsWith('/script/variations') : false;
 
   // Mobile rail: it starts collapsed to a slim strip of step numbers (see
