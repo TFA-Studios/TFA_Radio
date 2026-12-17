@@ -6,6 +6,7 @@ import DashboardSidebar, { DASHBOARD_SHELL_STYLES } from '../../../components/Da
 
 // Real, editable data — never statically cache this page.
 export const dynamic = 'force-dynamic';
+export const fetchCache = 'force-no-store';
 
 export default async function LibraryPage() {
   await requireStaffPage();

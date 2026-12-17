@@ -6,6 +6,7 @@ import DashboardSidebar, { DASHBOARD_SHELL_STYLES } from '../../../../components
 
 // Read-only check, always fresh.
 export const dynamic = 'force-dynamic';
+export const fetchCache = 'force-no-store';
 
 export default async function VoiceCheckPage() {
   await requireStaffPage();

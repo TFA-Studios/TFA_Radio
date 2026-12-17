@@ -3,6 +3,8 @@ import { listTracks, listPlaylists } from '../../../../lib/library';
 // Real, changing data — never statically cache this route (Next would
 // otherwise prerender it once at build time and serve stale results).
 export const dynamic = 'force-dynamic';
+export const revalidate = 0;
+export const fetchCache = 'force-no-store';
 
 // Public, read-only — the client-facing music step (step 6) needs the
 // producer's real track library to offer real choices instead of a
