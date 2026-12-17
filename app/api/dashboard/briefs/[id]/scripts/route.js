@@ -184,7 +184,7 @@ export async function POST(request, { params }) {
     } catch (err) {
       console.error('[api/dashboard/briefs/:id/scripts] sendScriptsReadyEmail failed:', err && err.message);
     }
-    return NextResponse.json(released);
+    return NextResponse.json((await getBrief(params.id)) || released);
   }
 
   return NextResponse.json({ error: 'invalid_action' }, { status: 400 });

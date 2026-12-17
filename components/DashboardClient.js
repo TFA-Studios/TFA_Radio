@@ -839,6 +839,218 @@ function ScriptDraftsPanel({ brief, onUpdated, cardStyle, onMessage }) {
         </div>
       )}
 
+      {!released && drafts.length > 0 && (
+        <div style={{ marginBottom: 12, background: '#FFFFFF', border: '1px solid #E3E0D5', borderRadius: 12, padding: '12px 14px' }}>
+          <div style={{ fontSize: 13, fontWeight: 700 }}>
+            Wat gaat naar de klant? <span style={{ fontWeight: 400, color: '#5C5850' }}>{sendCount} van max. {MAX_SEND} geselecteerd</span>
+          </div>
+          <div style={{ marginTop: 6 }}>
+            {drafts.map((d, di) => (
+              <div key={d.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '6px 0', borderTop: di ? '1px solid #EEECE3' : 'none' }}>
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 600, cursor: 'pointer', flex: 'none' }}>
+                  <input type="checkbox" checked={sendOf(d)} onChange={(e) => toggleSend(d, e.target.checked)} aria-label={'Voorstel ' + (di + 1) + ' versturen naar klant'} />
+                  Voorstel {di + 1}
+                </label>
+                <span style={{ flex: 1, minWidth: 0, fontSize: 12.5, color: '#5C5850', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{(d.main || '').slice(0, 90)}</span>
+                <button type="button" onClick={() => setActive(di)} style={{ flex: 'none', border: 'none', background: 'transparent', color: '#383209', fontSize: 12.5, fontWeight: 600, textDecoration: 'underline', cursor: 'pointer', padding: 0 }}>Bekijk</button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {drafts.length > 0 && (() => {
+        const i = Math.min(active, drafts.length - 1);
+        const d = drafts[i];
+        const rec = isRec(d);
+        const sourceNote = { template: 'sjabloon (geen AI beschikbaar)', agency: 'script van agentschap', combined: 'gecombineerd uit bestaande voorstellen', own: 'door TFA geschreven' }[d.source] || '';
+        return (
+          <div key={d.id} className="tfa-prop-card" style={{ background: '#FFFFFF', border: '1px solid #E3E0D5', borderRadius: 12, padding: '16px 18px', marginBottom: 14 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <button type="button" aria-label="Vorig voorstel" disabled={i === 0} onClick={() => setActive(i - 1)} style={arrowStyle(i === 0)}>‹</button>
+              <div style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                <span style={{ fontSize: 15, fontWeight: 700 }}>Voorstel {i + 1} van {drafts.length}</span>
+                {sourceNote && <span style={{ fontSize: 12, color: '#6B675D' }}>{sourceNote}</span>}
+                {rec && <span style={{ background: '#E6C858', color: '#383209', borderRadius: 999, padding: '3px 10px', fontSize: 12, fontWeight: 600 }}>✓ Onze aanbeveling</span>}
+                {!released && (
+                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 600, cursor: 'pointer' }}>
+                    <input type="checkbox" checked={sendOf(d)} onChange={(e) => toggleSend(d, e.target.checked)} />
+                    Versturen naar klant
+                  </label>
+                )}
+              </div>
+              <button type="button" aria-label="Volgend voorstel" disabled={i === drafts.length - 1} onClick={() => setActive(i + 1)} style={arrowStyle(i === drafts.length - 1)}>›</button>
+            </div>
+
+            <ScriptBlock title="Hoofdspot">
+              <GaugeBox text={valueOf(d, 'main')} brief={brief}>
+                {released
+                  ? <div style={readBox}>{d.main}</div>
+                  : <AutoTextarea minHeight={130} style={taStyle} value={valueOf(d, 'main')} onChange={(e) => setField(d, 'main', e.target.value)} onBlur={() => saveDraft(d)} />}
+              </GaugeBox>
+            </ScriptBlock>
+
+            {Array.from({ length: varCount }).map((_, vi) => {
+              const text = variationsOf(d)[vi] || '';
+              // Variations are written after the client chose a main script, so an empty
+              // box is not shown; after release they are edited in the Variaties card.
+              if (!text) return null;
+              if (released && brief.variationsAfterChoice === '1') return null;
+              return (
+                <ScriptBlock key={vi} title={varCount > 1 ? 'Variatie ' + (vi + 1) : 'Variatie'} subtitle={variationInfoLabelFull(varInfos[vi])}>
+                  <GaugeBox text={text} brief={brief}>
+                    {released
+                      ? <div style={readBox}>{text}</div>
+                      : <AutoTextarea minHeight={90} style={taStyle} value={text} onChange={(e) => setVariation(d, vi, e.target.value)} onBlur={() => saveDraft(d)} />}
+                  </GaugeBox>
+                </ScriptBlock>
+              );
+            })}
+
+            {released && rec && d.reason && (
+              <div style={{ marginTop: 14, fontSize: 13, color: '#383209', background: '#FBF9EC', border: '1px solid #ECE9DF', borderRadius: 8, padding: '10px 12px' }}>
+                <b>Reden van onze aanbeveling:</b> {d.reason}
+              </div>
+            )}
+
+            {!released && (
+              <>
+                {drafts.length > 1 && (
+                  <div style={{ marginTop: 16, background: '#FBF9EC', border: '1px solid #ECE9DF', borderRadius: 10, padding: '12px 14px' }}>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13.5, fontWeight: 600, cursor: 'pointer' }}>
+                      <input type="checkbox" checked={rec} onChange={(e) => toggleRec(d, e.target.checked)} />
+                      Hier neigen wij naar <span style={{ fontWeight: 400, color: '#6B675D' }}>(aanbeveling, optioneel)</span>
+                    </label>
+                    {rec && (
+                      <div style={{ marginTop: 10 }}>
+                        <div style={{ fontSize: 12.5, color: '#383209', marginBottom: 5 }}>Waarom? De klant ziet dit onder het voorstel (optioneel).</div>
+                        <AutoTextarea
+                          minHeight={52}
+                          style={taStyle}
+                          value={valueOf(d, 'reason')}
+                          maxLength={600}
+                          onChange={(e) => setField(d, 'reason', e.target.value)}
+                          onBlur={() => saveDraft(d)}
+                        />
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                <div style={{ marginTop: 16, paddingTop: 14, borderTop: '1px solid #EAE7DE' }}>
+                  <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                    <button type="button" disabled={!!busy || running} onClick={() => setReplaceOpen(replaceOpen === d.id ? null : d.id)} style={{ ...btnSecondary, background: replaceOpen === d.id ? '#F4F1E4' : '#fff' }}>
+                      Vervang dit voorstel door een nieuw
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!!busy || running || drafts.length <= 1}
+                      title={drafts.length <= 1 ? 'Er moet minstens één voorstel overblijven' : ''}
+                      onClick={() => { if (window.confirm('Dit voorstel weghalen uit de lijst?')) proposalAction('remove', d); }}
+                      style={{ ...btnDanger, opacity: drafts.length <= 1 ? 0.45 : 1 }}
+                    >
+                      {busy === 'remove-' + d.id ? 'Bezig…' : 'Voorstel weghalen'}
+                    </button>
+                  </div>
+                  {replaceOpen === d.id && (
+                    <div style={{ marginTop: 12 }}>
+                      <div style={{ fontSize: 12.5, color: '#383209', marginBottom: 5, lineHeight: 1.5 }}>
+                        Er komt een nieuw script (met variaties) op deze plek; de andere voorstellen blijven staan. Een opmerking is optioneel en gaat mee in de AI-instructie.
+                      </div>
+                      {clientScriptFeedback(brief).length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setComments((cur) => ({ ...cur, [d.id]: clientScriptFeedback(brief).map((it) => it.text).join(' / ').slice(0, 1000) }))}
+                          style={{ border: 0, background: 'transparent', padding: '0 0 6px', fontSize: 12.5, fontWeight: 600, color: '#383209', textDecoration: 'underline', cursor: 'pointer' }}
+                        >
+                          Feedback van de klant invullen als opmerking
+                        </button>
+                      )}
+                      <AutoTextarea
+                        minHeight={60}
+                        style={taStyle}
+                        value={comments[d.id] || ''}
+                        maxLength={1000}
+                        placeholder="Opmerking, bijv. 'minder commercieel, meer humor' of 'begin met de actie'"
+                        onChange={(e) => setComments((cur) => ({ ...cur, [d.id]: e.target.value }))}
+                      />
+                      <button type="button" disabled={!!busy || running} onClick={async () => { await proposalAction('rewrite', d); setReplaceOpen(null); }} className="btn-primary" style={{ marginTop: 10, padding: '10px 18px', flex: 'none' }}>
+                        {busy === 'rewrite-' + d.id ? 'Bezig met starten…' : 'Nieuw voorstel schrijven'}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
+        );
+      })()}
+
+      {!released && drafts.length > 0 && (
+        <div style={{ marginBottom: 14, background: '#FFFFFF', border: '1px dashed #D8D4C8', borderRadius: 12, padding: '14px 18px' }}>
+          <div style={{ fontSize: 14, fontWeight: 700 }}>
+            Nieuw voorstel toevoegen <span style={{ fontWeight: 400, fontSize: 12.5, color: '#5C5850' }}>({drafts.length} van max. {MAX_DRAFTS} in de lijst)</span>
+          </div>
+          {drafts.length >= MAX_DRAFTS ? (
+            <div style={{ fontSize: 12.5, color: '#5C5850', marginTop: 4 }}>De lijst is vol. Haal eerst een voorstel weg.</div>
+          ) : (
+            <>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', margin: '10px 0 0' }}>
+                {[['ai', 'Laat de AI een voorstel schrijven'], ['combine', 'Combineer bestaande voorstellen'], ['own', 'Zelf een voorstel schrijven']].map(([key, label]) => (
+                  <button key={key} type="button" disabled={!!busy || running || (key === 'combine' && drafts.length < 2)} onClick={() => setNewMode(newMode === key ? '' : key)} aria-pressed={newMode === key} style={{ ...btnSecondary, background: newMode === key ? '#F4F1E4' : '#fff', borderColor: newMode === key ? '#1D1D1D' : '#D2CFC8' }}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+              {newMode === 'combine' && (
+                <div style={{ marginTop: 12 }}>
+                  <div style={{ fontSize: 12.5, color: '#383209', marginBottom: 6 }}>Kies de voorstellen waaruit de AI het beste samenvoegt (minstens 2).</div>
+                  <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap' }}>
+                    {drafts.map((d, di) => (
+                      <label key={d.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, cursor: 'pointer' }}>
+                        <input type="checkbox" checked={combineIds.includes(d.id)} onChange={(e) => setCombineIds((cur) => (e.target.checked ? cur.concat(d.id) : cur.filter((x) => x !== d.id)))} />
+                        Voorstel {di + 1}
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {(newMode === 'ai' || newMode === 'combine') && (
+                <div style={{ marginTop: 12 }}>
+                  <div style={{ fontSize: 12.5, color: '#383209', marginBottom: 5, lineHeight: 1.5 }}>Wat verwacht je, of wat moet er anders? Dit gaat mee in de instructie aan de AI (optioneel).</div>
+                  <AutoTextarea minHeight={60} style={taStyle} value={addComment} maxLength={1000} placeholder="Bijv. 'de opening van voorstel 2 met de afsluiting van voorstel 3' of 'speelser, met een knipoog'" onChange={(e) => setAddComment(e.target.value)} />
+                  <button type="button" disabled={!!busy || running || (newMode === 'combine' && combineIds.length < 2)} onClick={addNew} className="btn-primary" style={{ marginTop: 10, padding: '10px 18px', flex: 'none' }}>
+                    {busy === 'new' ? 'Bezig met starten…' : newMode === 'combine' ? 'Combineer tot nieuw voorstel' : 'Schrijf nieuw voorstel'}
+                  </button>
+                </div>
+              )}
+              {newMode === 'own' && (
+                <div style={{ marginTop: 12 }}>
+                  <div style={{ paddingTop: 22 }}>
+                    <GaugeBox text={newOwn} brief={brief}>
+                      <AutoTextarea minHeight={130} style={taStyle} value={newOwn} onChange={(e) => setNewOwn(e.target.value)} placeholder="Plak of schrijf hier het script (hoofdspot)" />
+                    </GaugeBox>
+                  </div>
+                  {Array.from({ length: varCount }).map((_, vi) => (
+                    <div key={vi}>
+                      <div style={{ fontSize: 11.5, color: '#5C5850', margin: '8px 0 4px' }}>
+                        {varCount > 1 ? 'Variatie ' + (vi + 1) : 'Variatie'}{variationInfoLabelFull(varInfos[vi]) ? ' · ' + variationInfoLabelFull(varInfos[vi]) : ''} (optioneel)
+                      </div>
+                      <AutoTextarea minHeight={64} style={taStyle} value={newOwnVars[vi] || ''} onChange={(e) => setNewOwnVars((cur) => { const n = cur.slice(); n[vi] = e.target.value; return n; })} />
+                    </div>
+                  ))}
+                  <button type="button" disabled={!!busy || running || !newOwn.trim()} onClick={addNew} className="btn-primary" style={{ marginTop: 10, padding: '10px 18px', flex: 'none' }}>
+                    {busy === 'new' ? 'Bezig…' : 'Voorstel toevoegen'}
+                  </button>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      )}
+
+      {error && <div style={{ fontSize: 12.5, color: '#C2513F', fontWeight: 600, marginBottom: 8 }}>{error}</div>}
+
       {!released && (
         <>
           <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', paddingTop: 4 }}>
