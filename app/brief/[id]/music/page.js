@@ -7,6 +7,8 @@ import AudioScrubber, { PlayIcon } from '../../../../components/AudioScrubber';
 import Preloader from '../../../../components/Preloader';
 import useMinDelay from '../../../../components/useMinDelay';
 import { useBrief } from '../../../../components/useBrief';
+import { briefStageOf } from '../../../../components/flowData';
+import { suggestionOf } from '../../../../lib/suggestion';
 
 const MAX_TRACKS = 3;
 
@@ -22,6 +24,7 @@ export default function MusicPage({ params }) {
   // See the identical comment in contact/page.js.
   const returnToOverview = useSearchParams().get('from') === 'overview';
   const { brief, loading, schedulePatch, flushPending, patch } = useBrief(id);
+  const suggested = suggestionOf(brief);
   const showLoader = useMinDelay(loading, 700);
   // See the identical comment in contact/page.js.
   const [navigating, setNavigating] = useState(false);
@@ -210,7 +213,9 @@ export default function MusicPage({ params }) {
     setPlayingTrackId(null);
     flushPending();
     await patch({ selectedTracks: JSON.stringify(selectedTracks) });
-    router.push(`/brief/${id}/overview`);
+    // Chosen early (TFA pushed a proposal before the script was approved): the
+    // overview opens later, so go back to the status page.
+    router.push(brief && briefStageOf(brief) === 'writing' ? `/brief/${id}/review` : `/brief/${id}/overview`);
   }
   // Note: music is the last step before the overview anyway, so
   // returnToOverview doesn't change where "next" goes here — it's read only
@@ -236,6 +241,35 @@ export default function MusicPage({ params }) {
       <div className="box" style={{ border: '1px dashed #E6C858', fontSize: 12, color: '#383209', marginBottom: 20 }}>
         Wij adviseren <b>één track</b>: de muziek die voor jou het beste voelt. Twijfel je? Kies er dan maximaal <b>drie</b>, dan kiest TFA er één uit die het best bij je stem en script past.
       </div>
+
+      {(() => {
+        const picks = suggested.music.map((tid) => tracks.find((t) => t.id === tid)).filter(Boolean);
+        if (!picks.length && !suggested.note) return null;
+        return (
+          <div style={{ background: '#FBF9EC', border: '1.5px solid #E6C858', borderRadius: 12, padding: '16px 18px', marginBottom: 20 }}>
+            <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '.08em', textTransform: 'uppercase', color: '#6E5410' }}>TFA stelt voor</div>
+            {suggested.note && <div style={{ fontSize: 13.5, color: '#1D1D1D', lineHeight: 1.6, margin: '8px 0 0', whiteSpace: 'pre-wrap' }}>{suggested.note}</div>}
+            {picks.map((track) => {
+              const selected = selectedIndex(track.id) !== -1;
+              const isPlaying = playingTrackId === track.id;
+              const pl = playlists.find((p) => p.tracks.some((t) => t.id === track.id)) || { id: track.category || 'Overig', name: track.category || 'Overig' };
+              return (
+                <div key={track.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '9px 10px', marginTop: 8, borderRadius: 8, background: selected ? '#FBF0C8' : '#FFFFFF', border: '1px solid ' + (selected ? '#E6C858' : '#EAE3C4') }}>
+                  <button type="button" onClick={() => playPreview(track)} aria-label="Beluister" style={{ flex: 'none', width: 32, height: 32, borderRadius: '50%', border: 'none', background: '#1D1D1D', color: '#FFFFFF', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                    <PlayIcon playing={isPlaying} />
+                  </button>
+                  <div style={{ flex: isPlaying && track.audioUrl ? '0 1 34%' : '1 1 auto', minWidth: 0 }}>
+                    <div style={{ fontSize: 13, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{track.title}</div>
+                    <div style={{ fontSize: 11, color: '#6B675D' }}>{track.artist}</div>
+                  </div>
+                  {isPlaying && track.audioUrl && <AudioScrubber currentTime={currentTime} duration={duration} onSeek={seekPreview} />}
+                  <button type="button" onClick={() => { if (!atLimit || selected) toggleTrack(track, pl); }} disabled={atLimit && !selected} style={{ flex: 'none', border: '1.5px solid ' + (selected ? '#E6C858' : '#C9C5B9'), background: selected ? '#E6C858' : '#FFFFFF', borderRadius: 999, padding: '6px 14px', fontSize: 12.5, fontWeight: 700, cursor: atLimit && !selected ? 'not-allowed' : 'pointer' }}>{selected ? '✓ Gekozen' : 'Kies'}</button>
+                </div>
+              );
+            })}
+          </div>
+        );
+      })()}
 
       {poolLoading ? (
         <div style={{ fontSize: 12.5, color: '#6B675D' }}>Muziek laden…</div>

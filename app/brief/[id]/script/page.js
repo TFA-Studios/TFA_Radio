@@ -5,8 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import StepShell from '../../../../components/StepShell';
 import Preloader from '../../../../components/Preloader';
 import useMinDelay from '../../../../components/useMinDelay';
-import LengthMeter from '../../../../components/LengthMeter';
-import { TONE_LABELS, estimateSeconds, syllableCountOf, variationsCountOf, briefStageOf } from '../../../../components/flowData';
+import { TONE_LABELS, variationsCountOf, briefStageOf } from '../../../../components/flowData';
 import { parseJsonArray } from '../../../../lib/jsonArray.js';
 
 const DEFAULT_DISCLAIMER = 'Nog geen verplichte tekst ontvangen, deze verschijnt hier zodra ingevuld in de brief.';
@@ -14,8 +13,10 @@ function parseHistory(brief) {
   return parseJsonArray(brief && brief.scriptHistory ? brief.scriptHistory : '');
 }
 
-// Step 4 — mirrors public/script.html: generation, live "estimated
-// seconds" bar, hand-edit, approve. Once approved (and if the client asked
+// Step 4: the client picks one of TFA's proposals and then has exactly two
+// choices: "Akkoord" or "Dit moet anders" (a short text box). The client no
+// longer edits the text themselves: TFA does the rewriting, so the spot length
+// stays under control and the whole conversation stays in SpotFlow. Once approved (and if the client asked
 // for variation(s) back on the delivery step), approving navigates on to
 // the dedicated variations subpage instead of revealing anything further
 // down this same page — see app/brief/[id]/script/variations/page.js and
@@ -35,29 +36,12 @@ export default function ScriptPage({ params }) {
   // Set the instant a "continue" action is clicked, before its save call
   // resolves — see the identical comment in contact/page.js.
   const [navigating, setNavigating] = useState(false);
-  const [scriptText, setScriptText] = useState('');
-  // The quiet "none of these fit" route (see the small link under the proposals).
+  // "Dit moet anders": the one way to ask for a change.
   const [noFitOpen, setNoFitOpen] = useState(false);
   const [noFitText, setNoFitText] = useState('');
   const [noFitBusy, setNoFitBusy] = useState(false);
-  // The text as last saved on the server — drives the explicit "Wijziging opslaan" button.
-  const [savedValue, setSavedValue] = useState('');
-  // Same "✓ Opgeslagen" confirmation the variations subpage also uses for
-  // its own textareas — this used to save silently on every debounced edit
-  // with no visible feedback at all, which is exactly why a client could
-  // type a change, move to the next step, and have no way to tell whether
-  // it had actually been kept.
-  const [scriptSavedFlash, setScriptSavedFlash] = useState(false);
-  const scriptSavedFlashTimer = useRef(null);
-  const scriptFocused = useRef(false);
-  const saveTimer = useRef(null);
-  // Set the instant an edit is made, cleared only once the debounced PATCH
-  // for it actually resolves. Blur clears *Focused immediately, but the
-  // save itself is still debounced 350ms behind it — without this, a poll
-  // landing in that window would overwrite the textarea with the
-  // not-yet-saved server value, which looks exactly like the client's edit
-  // was silently discarded.
-  const scriptSavePending = useRef(false);
+  const [noFitError, setNoFitError] = useState('');
+  const activeVersionIdRef = useRef(null);
 
   const fetchBrief = useCallback(async () => {
     try {
@@ -99,7 +83,8 @@ export default function ScriptPage({ params }) {
       setFirstLoadDone(true);
     })();
     const interval = setInterval(async () => {
-      if (scriptFocused.current || scriptSavePending.current) return;
+      // Do not refresh while the client is typing a change request.
+      if (typeof document !== 'undefined' && document.activeElement && document.activeElement.tagName === 'TEXTAREA') return;
       await fetchBrief();
     }, 4000);
     return () => {
@@ -109,108 +94,30 @@ export default function ScriptPage({ params }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
-  // Sync local text from brief, but never clobber what's focused or has an
-  // unsaved edit in flight.
-  useEffect(() => {
-    if (!brief) return;
-    const generatedText = brief.generatedScript || '';
-    const text = brief.editedScript !== null && brief.editedScript !== undefined ? brief.editedScript : generatedText;
-    if (!scriptFocused.current && !scriptSavePending.current) { setScriptText(text); setSavedValue(text); }
-  }, [brief]);
-
-  function scheduleScriptSave(value) {
-    scriptSavePending.current = true;
-    clearTimeout(saveTimer.current);
-    saveTimer.current = setTimeout(() => {
-      fetch(`/api/briefs/${id}/edit`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ editedScript: value }),
-      })
-        .then((res) => {
-          if (!res.ok) return;
-          setSavedValue(value);
-          setScriptSavedFlash(true);
-          clearTimeout(scriptSavedFlashTimer.current);
-          scriptSavedFlashTimer.current = setTimeout(() => setScriptSavedFlash(false), 2000);
-        })
-        .catch(() => {})
-        .finally(() => {
-          scriptSavePending.current = false;
-        });
-    }, 350);
-  }
-
-  // Explicit "save my edit" — same save as the automatic one, just immediate,
-  // so it is obvious the edit has been kept. It does not approve anything.
-  async function saveEditNow() {
-    clearTimeout(saveTimer.current);
-    scriptSavePending.current = true;
-    try {
-      const res = await fetch(`/api/briefs/${id}/edit`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ editedScript: scriptText }),
-      });
-      if (res.ok) {
-        setSavedValue(scriptText);
-        setScriptSavedFlash(true);
-        clearTimeout(scriptSavedFlashTimer.current);
-        scriptSavedFlashTimer.current = setTimeout(() => setScriptSavedFlash(false), 2500);
-      }
-    } catch (e) {}
-    scriptSavePending.current = false;
-  }
-
-  function onScriptChange(e) {
-    setScriptSavedFlash(false);
-    setScriptText(e.target.value);
-    scheduleScriptSave(e.target.value);
-  }
-  function resetScript() {
-    setScriptText(brief ? brief.generatedScript || '' : '');
-    fetch(`/api/briefs/${id}/edit`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ editedScript: null }),
-    }).catch(() => {});
-    setBrief((b) => (b ? { ...b, editedScript: null } : b));
-  }
-
   async function sendNoFit() {
     if (noFitBusy) return;
-    setNoFitBusy(true);
+    const text = noFitText.trim();
+    if (!text) { setNoFitError('Schrijf kort wat er anders moet.'); return; }
+    setNoFitBusy(true); setNoFitError('');
     try {
       const res = await fetch(`/api/briefs/${id}/no-fit`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message: noFitText }),
+        body: JSON.stringify({ message: text, versionId: activeVersionIdRef.current, scope: 'main' }),
       });
-      if (res.ok) setBrief(await res.json());
-    } catch (e) {}
+      if (res.ok) { setBrief(await res.json()); setNoFitOpen(false); setNoFitText(''); }
+      else setNoFitError('Versturen lukte niet. Probeer het opnieuw.');
+    } catch (e) { setNoFitError('Geen verbinding. Probeer het opnieuw.'); }
     setNoFitBusy(false);
   }
 
   async function approveAndContinue() {
     if (!brief || !brief.generatedScript) return;
-    // Approving now always navigates somewhere — either on to the voice
-    // step, or on to the dedicated variations subpage
-    // (app/brief/[id]/script/variations) — instead of the old behavior of
-    // silently revealing a variations section further down this same page,
-    // which read as the page just "growing" with no real transition. See
-    // StepShell's showVariationsSubnav for the matching sidebar entry.
+    // Approving always navigates somewhere: on to the dedicated variations
+    // subpage (app/brief/[id]/script/variations) when variations were asked
+    // for, otherwise on to the voice step. The text is never edited by the
+    // client, so there is nothing to save first.
     setNavigating(true);
-    clearTimeout(saveTimer.current);
-    try {
-      await fetch(`/api/briefs/${id}/edit`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        // syncVariations: the server carries this edit into the variations
-        // too, so they build on the script the client actually chose.
-        body: JSON.stringify({ editedScript: scriptText, syncVariations: true }),
-      });
-    } catch (e) {}
-
     if (brief.needsVariations) {
       try {
         await fetch(`/api/briefs/${id}`, {
@@ -222,7 +129,6 @@ export default function ScriptPage({ params }) {
       router.push(`/brief/${id}/script/variations${returnToOverview ? '?from=overview' : ''}`);
       return;
     }
-
     router.push(returnToOverview ? `/brief/${id}/overview` : `/brief/${id}/voice`);
   }
 
@@ -239,7 +145,6 @@ export default function ScriptPage({ params }) {
   }
 
   const spotLength = brief.hoofdspotLength || '20';
-  const target = parseInt(spotLength, 10) || 20;
   const hasVariation = !!brief.needsVariations;
   const variationCount = variationsCountOf(brief);
   const scriptApproved = !!brief.scriptApproved;
@@ -261,16 +166,14 @@ export default function ScriptPage({ params }) {
   // at) — matched by generation timestamp, which is unique per entry.
   const activeVersionId = (history.find((h) => h.createdAt === brief.scriptGeneratedAt) || {}).id || null;
 
-  const trimmed = (scriptText || '').trim();
-  const seconds = estimateSeconds(syllableCountOf(trimmed));
-  const unchanged = trimmed === generatedText.trim();
+  activeVersionIdRef.current = activeVersionId;
+  const lockedByTfa = !!brief.scriptLockedAt;
+  const changeRounds = Number(brief.scriptChangeRounds) || 0;
+  const chosenText = (brief.editedScript !== null && brief.editedScript !== undefined && brief.editedScript !== '') ? brief.editedScript : generatedText;
 
-  // The big button only ever means "approve and go on" (it also keeps any
-  // pending edit). Saving an edit has its own small button under the text box.
-  const dirty = trimmed !== (savedValue || '').trim();
   let approveLabel;
-  if (!hasVariation) approveLabel = returnToOverview ? 'Terug naar overzicht' : 'Goedkeuren en verder naar de stem';
-  else if (!scriptApproved) approveLabel = 'Goedkeuren en verder naar de variatie' + (variationCount > 1 ? 's' : '');
+  if (!hasVariation) approveLabel = returnToOverview ? 'Terug naar overzicht' : (lockedByTfa ? 'Verder naar de stem →' : 'Akkoord, verder naar de stem');
+  else if (!scriptApproved) approveLabel = 'Akkoord, verder naar de variatie' + (variationCount > 1 ? 's' : '');
   else approveLabel = 'Verder naar de variatie' + (variationCount > 1 ? 's' : '') + ' →';
 
   return (
@@ -283,7 +186,7 @@ export default function ScriptPage({ params }) {
       showWipe
       kicker="Voorstellen van onze copywriter"
       title="Jouw script"
-      hint="Onze copywriter schreef scriptvoorstellen op basis van je brief. Kies er een en pas het zo nodig aan."
+      hint={lockedByTfa ? 'Dit script staat vast, zoals besproken met TFA.' : 'Onze copywriter schreef scriptvoorstellen op basis van je brief. Kies er een. Past het nog niet helemaal? Laat het ons weten, dan passen wij het voor je aan.'}
       backHref={`/brief/${id}/review`}
       backLabel="Terug naar de status"
     >
@@ -299,7 +202,7 @@ export default function ScriptPage({ params }) {
             {history.length > 1 ? 'Onze scriptvoorstellen voor jou' : 'Ons scriptvoorstel voor jou'}
           </div>
           <p style={{ fontSize: 12.5, color: '#5C5850', margin: '6px 0 12px', lineHeight: 1.5 }}>
-            {history.length > 1 ? 'Kies het voorstel dat het best bij je past. Daarna kun je het hieronder nog aanpassen.' : 'Je kunt het script hieronder nog aanpassen.'}
+            {lockedByTfa ? 'Hieronder staat het vastgezette script.' : (history.length > 1 ? 'Kies het voorstel dat het best bij je past en laat daaronder weten of het akkoord is.' : 'Laat hieronder weten of dit akkoord is.')}
           </p>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             {history.map((h, i) => {
@@ -325,7 +228,7 @@ export default function ScriptPage({ params }) {
                         </span>
                       )}
                     </div>
-                    {history.length > 1 && !isActive && !finalized && (
+                    {history.length > 1 && !isActive && !finalized && !lockedByTfa && (
                       <button
                         type="button"
                         className="ghost-btn"
@@ -354,37 +257,11 @@ export default function ScriptPage({ params }) {
           </div>
         </div>
       )}
-      {hasGenerated && history.length > 0 && !finalized && (
-        <div style={{ margin: '10px 0 0' }}>
-          {brief.scriptAuditStatus === 'nofit' ? (
-            <div style={{ background: '#F6F4EC', border: '1px solid #E3DFD2', borderRadius: 10, padding: '10px 14px', fontSize: 12.5, color: '#5C5850', lineHeight: 1.5 }}>
-              Bedankt voor je terugkoppeling. We hebben doorgekregen dat deze voorstellen nog niet passen en nemen contact met je op.
-            </div>
-          ) : !noFitOpen ? (
-            <button
-              type="button"
-              onClick={() => setNoFitOpen(true)}
-              style={{ background: 'none', border: 'none', padding: 0, fontSize: 11.5, color: '#6B675D', textDecoration: 'underline', cursor: 'pointer' }}
-            >
-              Past geen van deze voorstellen bij je?
-            </button>
-          ) : (
-            <div style={{ background: '#F6F4EC', border: '1px solid #E3DFD2', borderRadius: 10, padding: '12px 14px' }}>
-              <div style={{ fontSize: 12.5, color: '#5C5850', marginBottom: 8, lineHeight: 1.5 }}>
-                Geen probleem. Vertel kort wat je mist of wat anders moet, dan komen we hierop terug.
-              </div>
-              <textarea
-                style={{ minHeight: 70 }}
-                maxLength={800}
-                value={noFitText}
-                placeholder="Bijv. de toon is te zakelijk, of het aanbod komt te weinig terug"
-                onChange={(e) => setNoFitText(e.target.value)}
-              />
-              <div style={{ marginTop: 8, display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
-                <button type="button" className="ghost-btn" onClick={() => setNoFitOpen(false)} style={{ width: 'auto', flex: 'none', padding: '6px 14px', fontSize: 12 }}>Annuleren</button>
-                <button type="button" className="ghost-btn" disabled={noFitBusy} onClick={sendNoFit} style={{ width: 'auto', flex: 'none', padding: '6px 14px', fontSize: 12 }}>{noFitBusy ? 'Bezig…' : 'Verstuur'}</button>
-              </div>
-            </div>
+      {hasGenerated && history.length > 0 && lockedByTfa && !finalized && (
+        <div style={{ margin: '14px 0 0', background: '#EEF6EA', border: '1.5px solid #A9CF9E', borderRadius: 12, padding: '14px 16px', fontSize: 13.5, lineHeight: 1.6, color: '#1D1D1D' }}>
+          <strong>TFA heeft je script vastgezet zoals besproken.</strong> Je hoeft niets meer aan te passen en kunt direct verder.
+          {chosenText && (
+            <div style={{ marginTop: 10, fontSize: 15, lineHeight: 1.65, fontWeight: 500, background: '#FFFFFF', borderLeft: '3px solid #A9CF9E', borderRadius: 8, padding: '10px 14px', whiteSpace: 'pre-wrap' }}>{chosenText}</div>
           )}
         </div>
       )}
@@ -403,60 +280,66 @@ export default function ScriptPage({ params }) {
         </div>
       </div>
 
-      <div style={{ marginTop: 30, paddingTop: 22, borderTop: '2px solid #EAE7DE' }}>
-        <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '.06em', textTransform: 'uppercase', color: '#6B675D' }}>
-          Script aanpassen
+      {hasGenerated && history.length > 0 && !finalized && (
+        <div style={{ marginTop: 26, paddingTop: 22, borderTop: '2px solid #EAE7DE' }}>
+          {lockedByTfa ? (
+            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+              <button type="button" className="btn-primary" onClick={approveAndContinue}>{approveLabel}</button>
+            </div>
+          ) : brief.scriptAuditStatus === 'nofit' ? (
+            <div style={{ background: '#F6F4EC', border: '1px solid #E3DFD2', borderRadius: 12, padding: '14px 16px', fontSize: 13.5, color: '#1D1D1D', lineHeight: 1.6 }}>
+              <strong>Bedankt, we hebben je opmerking ontvangen.</strong> TFA past het script aan en stuurt je een nieuwe versie. Je krijgt een e-mail zodra die klaarstaat.
+            </div>
+          ) : (
+            <>
+              <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '.06em', textTransform: 'uppercase', color: '#6B675D', marginBottom: 12 }}>
+                Wat vind je van {history.length > 1 ? 'je gekozen voorstel' : 'dit voorstel'}?
+              </div>
+              <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
+                <button type="button" className="btn-primary" style={{ flex: 'none', minWidth: 220 }} onClick={approveAndContinue} disabled={!hasGenerated}>{approveLabel}</button>
+                {!noFitOpen && (
+                  <button type="button" className="ghost-btn" style={{ width: 'auto', flex: 'none', padding: '14px 24px', fontSize: 14, fontWeight: 700 }} onClick={() => setNoFitOpen(true)}>
+                    Dit moet anders
+                  </button>
+                )}
+              </div>
+              {noFitOpen && (
+                <div style={{ marginTop: 16, background: '#F6F4EC', border: '1px solid #E3DFD2', borderRadius: 12, padding: '14px 16px' }}>
+                  <label htmlFor="script-change" style={{ display: 'block', fontSize: 13, fontWeight: 700, color: '#1D1D1D', marginBottom: 8 }}>Wat moet er anders?</label>
+                  <textarea
+                    id="script-change"
+                    style={{ minHeight: 100 }}
+                    maxLength={800}
+                    value={noFitText}
+                    placeholder="Bijvoorbeeld: korter, warmer, of de website erbij. Noem eventueel welk voorstel je bedoelt."
+                    onChange={(e) => setNoFitText(e.target.value)}
+                  />
+                  <div style={{ marginTop: 10, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+                    <button type="button" className="btn-primary" style={{ flex: 'none', padding: '11px 22px' }} disabled={noFitBusy} onClick={sendNoFit}>{noFitBusy ? 'Bezig…' : 'Verstuur naar TFA'}</button>
+                    <button type="button" className="ghost-btn" style={{ width: 'auto', flex: 'none', padding: '10px 16px', fontSize: 12.5 }} onClick={() => { setNoFitOpen(false); setNoFitError(''); }}>Annuleren</button>
+                    <span style={{ fontSize: 12, color: '#5C5850' }}>TFA past het script voor je aan. Je hoeft zelf niets te schrijven.</span>
+                  </div>
+                  {noFitError && <div role="alert" style={{ marginTop: 8, fontSize: 12.5, fontWeight: 600, color: '#C2513F' }}>{noFitError}</div>}
+                </div>
+              )}
+            </>
+          )}
+          {changeRounds >= 2 && !lockedByTfa && brief.scriptAuditStatus !== 'nofit' && (
+            <div style={{ marginTop: 14, fontSize: 12.5, color: '#5C5850', lineHeight: 1.55 }}>
+              Liever even overleggen? Dat kan via <a href={`/brief/${id}/review#berichten`} style={{ color: '#1D1D1D', fontWeight: 600 }}>Berichten</a>.
+            </div>
+          )}
         </div>
-        <h3 style={{ fontSize: 14, fontWeight: 600, margin: '6px 0 4px' }}>Wil je iets aanpassen?</h3>
-        <p style={{ fontSize: 12.5, color: '#5C5850', margin: '0 0 10px', lineHeight: 1.5 }}>
-          Dit vak hieronder is van jou: typ er zelf in om woorden toe te voegen, te wijzigen of te verwijderen, precies
-          zoals je zelf een tekstbericht zou aanpassen. Alles wat je typt wordt automatisch bewaard; met &ldquo;Aanpassing
-          opslaan&rdquo; onder het vak zie je meteen dat het is vastgelegd. Goedkeuren doe je pas met de grote knop onderaan. Let er wel op dat het script in {spotLength} seconden moet blijven passen.
-          {hasVariation && ' Je variaties bouwen voort op dit hoofdscript: een aanpassing aan tekst die in alle versies hetzelfde is, nemen wij automatisch mee in je ' + (variationCount > 1 ? 'variaties' : 'variatie') + '. Je hoeft dat dus niet per variatie opnieuw te doen.'}
-        </p>
-        <textarea
-          aria-label="Scripttekst"
-          style={{ minHeight: 140, fontSize: 15.5, lineHeight: 1.65, fontWeight: 500, background: '#FFFDF3', borderLeft: '3px solid #E6C858' }}
-          value={scriptText}
-          onFocus={() => { scriptFocused.current = true; }}
-          onBlur={() => { scriptFocused.current = false; }}
-          onChange={onScriptChange}
-        />
-        <div style={{ marginTop: 8, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
-          <div style={{ fontSize: 12, color: scriptSavedFlash || !dirty ? '#1D7A46' : '#6B675D' }}>
-            {scriptSavedFlash ? '✓ Je aanpassing is opgeslagen' : dirty ? 'Wordt automatisch opgeslagen terwijl je typt' : '✓ Alles is opgeslagen'}
-          </div>
-          <button
-            type="button"
-            className="ghost-btn"
-            disabled={!dirty}
-            onClick={saveEditNow}
-            style={{ width: 'auto', flex: 'none', padding: '6px 14px', fontSize: 12.5, opacity: dirty ? 1 : 0.5 }}
-          >
-            Aanpassing opslaan
-          </button>
-        </div>
-        <div style={{ marginTop: 12 }}>
-          <LengthMeter seconds={seconds} target={target} />
-        </div>
-      </div>
+      )}
 
-      <div style={{ marginTop: 24, paddingTop: 20, borderTop: '1px solid #EAE7DE', display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-        {!unchanged && (
-          <button
-            type="button"
-            className="ghost-btn"
-            onClick={resetScript}
-            style={{ width: 'auto', flex: 'none', border: '1.5px solid #B06156', color: '#B06156' }}
-          >
-            ↺ Terugzetten naar het voorstel
-          </button>
-        )}
-        <button type="button" className="btn-primary" disabled={!hasGenerated} onClick={approveAndContinue}>{approveLabel}</button>
-      </div>
+      {finalized && (
+        <p style={{ marginTop: 22, fontSize: 12.5, color: '#5C5850', lineHeight: 1.55 }}>
+          Je brief is verstuurd. Wil je nog iets aan het script laten veranderen? Laat het ons weten via <a href={`/brief/${id}/review#berichten`} style={{ color: '#1D1D1D', fontWeight: 600 }}>Berichten</a> op je statuspagina.
+        </p>
+      )}
 
       <p style={{ marginTop: 20, fontSize: 11.5, color: '#6B675D', lineHeight: 1.5 }}>
-        Je krijgt na deze stap nog één moment om het script bij te stellen, voordat de opname start.
+        Op het overzicht kun je alles nog een keer nalopen voordat je verstuurt.
       </p>
 
       <style dangerouslySetInnerHTML={{ __html: `

@@ -15,7 +15,7 @@ function when(iso) {
   }
 }
 
-export default function ClientMessages({ briefId }) {
+export default function ClientMessages({ briefId, allow = true }) {
   const [messages, setMessages] = useState(null);
   const [seenAt, setSeenAt] = useState(null);
   const [text, setText] = useState('');
@@ -88,6 +88,8 @@ export default function ClientMessages({ briefId }) {
   const isNew = (m) => m.from === 'tfa' && (!seenAt || new Date(m.at) > new Date(seenAt));
   const unreadCount = list.filter(isNew).length;
 
+  // Hidden in the first script rounds (see the review page) unless a thread already exists.
+  if (!allow && (messages === null || messages.length === 0)) return null;
   return (
     <div
       id="berichten"
@@ -103,7 +105,7 @@ export default function ClientMessages({ briefId }) {
         )}
       </div>
       <div style={{ fontSize: 12.5, lineHeight: 1.55, color: '#6B675D', marginBottom: 14 }}>
-        Een vraag, een opmerking of iets dat je wilt laten weten? Schrijf het hier. Reageer alleen via deze pagina, dan zien we het meteen en blijft alles bij elkaar.
+        Een vraag, een opmerking of iets dat je wilt laten weten? Schrijf het hier. Reageer alleen via deze pagina, dan zien we het meteen en blijft alles bij elkaar. Berichten per e-mail lezen we niet.
       </div>
 
       {list.length > 0 && (

@@ -13,11 +13,23 @@ export async function POST(request, { params }) {
   const existing = await getBrief(params.id);
   if (!existing) return NextResponse.json({ error: 'not_found' }, { status: 404 });
   if (!existing.scriptsReleasedAt || existing.finalizedAt) return NextResponse.json({ error: 'not_available' }, { status: 409 });
-  const message = typeof body.message === 'string' ? body.message.trim().slice(0, 800) : '';
+  const raw = typeof body.message === 'string' ? body.message.trim().slice(0, 800) : '';
+  // Which text the remark is about: the chosen main proposal, or one of the variations.
+  let about = '';
+  if (body.scope === 'variation' && Number.isInteger(body.variation) && body.variation >= 0 && body.variation < 20) {
+    about = 'Variatie ' + (body.variation + 1);
+  } else if (typeof body.versionId === 'string') {
+    try {
+      const list = JSON.parse(existing.scriptHistory || '[]');
+      const n = Array.isArray(list) ? list.findIndex((h) => h && h.id === body.versionId) + 1 : 0;
+      if (n > 0 && list.length > 1) about = 'Voorstel ' + n;
+    } catch (e) { /* no label */ }
+  }
+  const message = about && raw ? about + ': ' + raw : raw;
   const now = new Date().toISOString();
   await saveScriptAudit(params.id, { scriptAuditStatus: 'nofit', scriptAuditReply: message, scriptAuditedAt: now });
-  await addInternalNote(params.id, { author: 'Klant', text: 'Geen van de scriptvoorstellen past.' + (message ? ' Toelichting: ' + message : '') }).catch(() => {});
-  await logBriefEvent(params.id, { actor: 'klant', type: 'no_fit', text: 'Klant meldde dat geen voorstel past', detail: message });
+  await addInternalNote(params.id, { author: 'Klant', text: 'De klant wil iets anders aan het script.' + (message ? ' Toelichting: ' + message : '') }).catch(() => {});
+  await logBriefEvent(params.id, { actor: 'klant', type: 'no_fit', text: 'Klant vroeg om een aanpassing van het script', detail: message });
   const brief = await getBrief(params.id);
   let dashboardUrl;
   try { dashboardUrl = new URL(request.url).origin + '/dashboard'; } catch (e) {}

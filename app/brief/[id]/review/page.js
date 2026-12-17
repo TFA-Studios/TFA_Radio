@@ -10,6 +10,19 @@ import PartnerBadge, { PartnerWatermark, usePartnerTitle, spotflowOffsetFor, par
 import StudioPhotoLoop from '../../../../components/StudioPhotoLoop';
 import ClientMessages from '../../../../components/ClientMessages';
 
+// The Berichten card is not offered in the first two script rounds, so a client
+// is not nudged out of the quick Akkoord / Dit moet anders flow. It shows from
+// the third round, as soon as TFA writes first, once the script is approved or
+// locked, and for everything after that. A thread that already exists always shows.
+function messagesAllowed(brief) {
+  if (!brief) return false;
+  if (brief.staffMessaged) return true;
+  if ((brief.scriptChangeRounds || 0) >= 2) return true;
+  if (brief.scriptApproved || brief.scriptLockedAt || brief.finalizedAt) return true;
+  if (brief.suggestionPushedAt) return true;
+  return false;
+}
+
 // Post-production review — reached via a private link emailed to the
 // client once a producer pastes a Frame.io link from the dashboard (see
 // app/api/dashboard/briefs/[id]/review-round). Same private-link/no-accounts
@@ -87,24 +100,40 @@ export default function ReviewPage({ params }) {
       view = {
         kicker: 'Brief ontvangen',
         title: 'Een copywriter schrijft jouw script',
-        body: 'Bedankt, je brief is verstuurd. Een copywriter van TFA gaat er nu mee aan de slag en schrijft scriptvoorstellen voor je. Zodra ze klaarstaan ontvang je een e-mail, en kun je hier verder met je keuze. Je hoeft deze pagina niet te verversen.',
+        body: 'Bedankt, je brief is verstuurd. Een copywriter van TFA gaat er nu mee aan de slag en schrijft scriptvoorstellen voor je. Zodra ze klaarstaan ontvang je een e-mail, en kun je hier verder met je keuze. Je hoeft deze pagina niet te verversen.' + (brief.selectedVoiceId ? ' Je stem en muziek hebben we alvast genoteerd.' : ''),
+        cta: brief.suggestionPushedAt ? { label: brief.selectedVoiceId ? 'Je stem en muziek bekijken of aanpassen' : 'Bekijk ons voorstel voor stem en muziek', href: `/brief/${id}/voice` } : undefined,
         stages: [
           { label: 'Brief verstuurd', detail: 'Jouw brief is bij TFA binnen.', state: 'done' },
           { label: 'Script wordt geschreven', detail: assignedTo ? assignedTo + ' en het team werken aan jouw scriptvoorstellen.' : 'Een copywriter werkt aan jouw scriptvoorstellen.', state: 'active' },
-          { label: 'Jij kiest je script', detail: 'Je kiest een voorstel en past het eventueel aan.', state: 'upcoming' },
+          { label: 'Jij kiest je script', detail: 'Je kiest een voorstel en laat weten of het akkoord is.', state: 'upcoming' },
           { label: 'Stem & muziek', detail: 'Daarna kies je de stem en de muziek en bevestig je alles.', state: 'upcoming' },
         ],
       };
     } else if (stage === 'choosing') {
-      view = {
+      // Once the script is approved (by the client, or locked by TFA after a
+      // talk in Berichten) the next job is voice and music, not the script.
+      const scriptDone = !!(brief.scriptApproved || brief.scriptLockedAt);
+      view = scriptDone ? {
+        kicker: 'Script vastgezet',
+        title: 'Je script staat vast',
+        body: brief.scriptLockedAt
+          ? 'We hebben het script vastgezet zoals besproken. Je kunt nu verder met je stem en muziek.'
+          : 'Je script is akkoord. Je kunt nu verder met je stem en muziek.',
+        cta: { label: brief.selectedVoiceId ? 'Verder met je stem en muziek' : 'Kies je stem en muziek', href: `/brief/${id}/voice` },
+        stages: [
+          { label: 'Brief verstuurd', detail: 'Jouw brief is bij TFA binnen.', state: 'done' },
+          { label: 'Script akkoord', detail: 'Het script staat vast.', state: 'done' },
+          { label: 'Stem & muziek', detail: 'Jij kiest de stem en de muziek en bevestigt alles.', state: 'active' },
+        ],
+      } : {
         kicker: 'Scripts staan klaar',
         title: 'Je scriptvoorstellen staan klaar',
-        body: 'Onze copywriter heeft een paar voorstellen voor je geschreven. Kies het script dat het best bij je past en pas het eventueel aan.',
+        body: 'Onze copywriter heeft een paar voorstellen voor je geschreven. Kies het voorstel dat het best bij je past. Past er niets bij, dan laat je het ons weten en passen wij het aan.',
         cta: { label: 'Bekijk de scriptvoorstellen', href: `/brief/${id}/script` },
         stages: [
           { label: 'Brief verstuurd', detail: 'Jouw brief is bij TFA binnen.', state: 'done' },
           { label: 'Script geschreven', detail: 'De voorstellen staan voor je klaar.', state: 'done' },
-          { label: 'Jij kiest je script', detail: 'Kies een voorstel en pas het eventueel aan.', state: 'active' },
+          { label: 'Jij kiest je script', detail: 'Kies een voorstel en geef aan of het akkoord is.', state: 'active' },
           { label: 'Stem & muziek', detail: 'Daarna kies je de stem en de muziek en bevestig je alles.', state: 'upcoming' },
         ],
       };
@@ -224,8 +253,24 @@ export default function ReviewPage({ params }) {
           className="btn-primary"
           style={{ display: 'inline-flex', alignItems: 'center', textDecoration: 'none', whiteSpace: 'nowrap', padding: '15px 28px', fontSize: 14.5 }}
         >
-          Bekijk op Frame.io
+          Beluister op Frame.io
         </a>
+        {!isApproved && (
+          <>
+            <button
+              type="button"
+              onClick={() => { try { const el = document.getElementById('goedkeuren'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (e) { /* no-op */ } }}
+              style={{ marginLeft: 10, marginTop: 6, background: 'transparent', border: '1px solid #D9D5C5', borderRadius: 9, padding: '14px 20px', fontSize: 14, fontWeight: 700, color: '#1D1D1D', cursor: 'pointer', fontFamily: 'inherit' }}
+            >
+              Goedkeuren of feedback geven ↓
+            </button>
+            {/* Frame.io is only a player here. Comments left there never reach
+                us, so the client is told plainly where to react. */}
+            <div style={{ marginTop: 14, fontSize: 12.5, lineHeight: 1.55, color: '#5C5850', maxWidth: 480, marginLeft: 'auto', marginRight: 'auto' }}>
+              <strong style={{ color: '#1D1D1D' }}>Alleen luisteren op Frame.io.</strong> Reageren in Frame.io kunnen we niet zien. Geef je feedback hieronder, of keur goed.
+            </div>
+          </>
+        )}
         <div style={{ marginTop: 12, fontSize: 12, color: isApproved ? '#5C8C52' : '#6E5410' }}>
           Gedeeld op {formatDateTime(round.createdAt)}
           {rounds.length > 1 ? ' (zelfde link als voorheen, open de ' + formatRoundLabel(round).replace(/^Map/, 'map') + ' binnenin)' : ''}
@@ -277,6 +322,7 @@ export default function ReviewPage({ params }) {
           plainer card below it, with its own heading and its own button. */}
       {!isApproved && (
         <div
+          id="goedkeuren"
           style={{
             background: '#FBF0C8', border: '2px solid #E6C858', borderRadius: 16,
             padding: '28px 24px', textAlign: 'center', marginBottom: 18,
@@ -330,7 +376,7 @@ export default function ReviewPage({ params }) {
             <textarea
               value={feedbackText}
               onChange={(e) => setFeedbackText(e.target.value)}
-              placeholder="Beschrijf hier wat je graag anders zou zien…"
+              placeholder="Beschrijf hier wat je graag anders zou zien. Noem eventueel het moment, bijvoorbeeld bij 0:08."
               rows={5}
               style={{
                 width: '100%', boxSizing: 'border-box', border: '1.5px solid #E3E0D5', borderRadius: 10, padding: '12px 14px',
@@ -602,7 +648,7 @@ function Shell({ companyName, firstName, children, agencyName, brief }) {
         {children}
         {/* The conversation with TFA, on every state of this page, so a client
             always has somewhere to ask or answer inside SpotFlow. */}
-        {brief && brief.id && <ClientMessages briefId={brief.id} />}
+        {brief && brief.id && <ClientMessages briefId={brief.id} allow={messagesAllowed(brief)} />}
         {/* Shown unconditionally, on every state of this page (busy, in
             review, approved) — not just once in the Voorwaarden the client
             agreed to before submitting — so the included-rounds expectation

@@ -134,10 +134,13 @@ export default function StepShell({ briefId, current, brief, subtitle, bigNum, k
   // status page, or back to the brief if it has not been sent yet.
   const stageRouter = useRouter();
   const guardStage = brief && current >= 4 ? briefStageOf(brief) : '';
+  // A client TFA pushed a voice and music proposal to may open those two steps
+  // (5 and 6) before the script is approved; everything else stays closed.
+  const earlyVoiceMusic = !!(brief && brief.suggestionPushedAt) && (current === 5 || current === 6);
   useEffect(() => {
-    if (guardStage === 'writing') stageRouter.replace(`/brief/${briefId}/review`);
+    if (guardStage === 'writing' && !earlyVoiceMusic) stageRouter.replace(`/brief/${briefId}/review`);
     else if (guardStage === 'filling') stageRouter.replace(`/brief/${briefId}/details`);
-  }, [guardStage, briefId, stageRouter]);
+  }, [guardStage, briefId, stageRouter, earlyVoiceMusic]);
   // Once TFA released the scripts, the contact/delivery/brief steps are
   // history: the sidebar shows them as done but they no longer link back.
   // The overview's own "Wijzig" links stay the one way to correct a detail.

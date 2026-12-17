@@ -9,6 +9,7 @@ import { releasePlan, isSending, MAX_DRAFTS, MAX_SEND } from '../../../../../../
 import { sendScriptsReadyEmail } from '../../../../../../lib/email';
 import { wasReleasedBefore } from '../../../../../../components/statusIndicators';
 import { parseJsonArray } from '../../../../../../lib/jsonArray.js';
+import { variationsGate, variationsRequired } from '../../../../../../lib/variationsGate.js';
 
 // Producer-only — gated by middleware.js (isProtectedRoute matches
 // /api/dashboard/(.*)). The producer's side of the "copywriter" workflow:
@@ -33,6 +34,7 @@ function historyOf(b) {
 // POST { action: 'combine', sourceIds, comment? } — AI merges 2+ existing proposals into a new one.
 // POST { action: 'add_own', main, variations? } — add a script TFA wrote itself.
 // POST { action: 'remove', versionId } — drop one proposal.
+// POST { action: 'variations', versionIds?, comment? } — write the variations for the proposals that go out (from the checked main text).
 // POST { action: 'release' }    — release the proposals marked "send" to the client (emails them).
 // GET — the brief as the dashboard sees it (used to follow a running job).
 export async function GET(request, { params }) {
@@ -110,6 +112,19 @@ export async function POST(request, { params }) {
     return NextResponse.json((await getBrief(params.id)) || brief, { status: 202 });
   }
 
+  if (action === 'variations') {
+    if (brief.scriptsReleasedAt) return NextResponse.json({ error: 'already_released', message: 'De scripts zijn al vrijgegeven aan de klant.' }, { status: 409 });
+    if (!variationsRequired(brief)) return NextResponse.json({ error: 'not_needed', message: 'De klant vroeg geen variaties.' }, { status: 400 });
+    const history = historyOf(brief);
+    const ids = Array.isArray(body.versionIds) ? body.versionIds.filter((x) => history.some((h) => h.id === x)) : [];
+    const gate = variationsGate(brief, history);
+    if (!ids.length && !gate.missing.length && !gate.stale.length) return NextResponse.json({ error: 'nothing_to_do', message: 'Alle voorstellen hebben al variaties.' }, { status: 400 });
+    const job = { kind: 'variations', versionIds: ids, comment: typeof body.comment === 'string' ? body.comment.trim().slice(0, 1000) : '' };
+    if (!(await beginScriptJob(brief, job))) return NextResponse.json({ error: 'busy', message: 'Er wordt al iets geschreven. Even geduld.' }, { status: 409 });
+    waitUntil(runScriptJob(params.id, job));
+    return NextResponse.json((await getBrief(params.id)) || brief, { status: 202 });
+  }
+
   if (action === 'provide') {
     // The agency's own copywriter supplied a ready script: store it as the
     // single proposal (replaces any drafts), ready to release.
@@ -131,6 +146,10 @@ export async function POST(request, { params }) {
     }
     if (brief.scriptsReleasedAt) {
       return NextResponse.json({ error: 'already_released', message: 'De scripts zijn al vrijgegeven aan de klant.' }, { status: 409 });
+    }
+    const gate = variationsGate(brief, historyOf(brief));
+    if (gate.missing.length) {
+      return NextResponse.json({ error: 'variations_missing', message: 'Maak eerst de variaties voor de voorstellen die naar de klant gaan.' }, { status: 409 });
     }
     const plan = releasePlan(historyOf(brief));
     if (plan.error) {

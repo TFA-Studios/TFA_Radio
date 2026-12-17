@@ -777,3 +777,95 @@ test('script assist: the client feedback the AI gets to see, and the instruction
   assert.ok(long.length <= 1000);
   assert.deepEqual(clientScriptFeedback({ messages: '[]' }), []);
 });
+
+// ---- script rounds, locking, variations after the main check, voorstel, parts ----
+
+test('script rounds: each "Dit moet anders" is a round, and the client page learns it without seeing the log', async () => {
+  const { scriptRoundOf } = await import('../components/statusIndicators.js');
+  const ev = (n) => JSON.stringify(Array.from({ length: n }).map(() => ({ type: 'no_fit' })).concat([{ type: 'released' }]));
+  assert.equal(scriptRoundOf({ eventLog: '[]' }), 1);
+  assert.equal(scriptRoundOf({ eventLog: ev(2) }), 3);
+  const pub = toPublicBrief({ id: 'x', eventLog: ev(2), messages: '[]', scriptsReleasedAt: '2026-12-01' });
+  assert.equal(pub.scriptChangeRounds, 2);
+  assert.equal(pub.staffMessaged, false);
+  assert.equal(pub.eventLog, '[]');
+  const talked = toPublicBrief({ id: 'x', eventLog: '[]', messages: JSON.stringify([{ id: 'a', from: 'tfa', text: 'hoi' }]) });
+  assert.equal(talked.staffMessaged, true);
+});
+
+test('script lock: staff notes and the suggestion stay hidden from the client until pushed', () => {
+  const b = { id: 'x', scriptLockedAt: '2026-12-10T10:00:00Z', scriptLockedNote: 'telefoon met Jan', suggestedVoices: '["v1"]', suggestionNote: 'Sanne past', suggestionPushedAt: '' };
+  const hidden = toPublicBrief(b);
+  assert.equal(hidden.scriptLockedAt, '2026-12-10T10:00:00Z');
+  assert.equal(hidden.scriptLockedNote, '');
+  assert.equal(hidden.suggestedVoices, '[]');
+  assert.equal(hidden.suggestionNote, '');
+  const shown = toPublicBrief({ ...b, suggestionPushedAt: '2026-12-11T09:00:00Z' });
+  assert.equal(shown.suggestedVoices, '["v1"]');
+  assert.equal(shown.suggestionNote, 'Sanne past');
+});
+
+test('script lock: a locked script reads as set and waits for the voice and music of the client; opening it again clears that', async () => {
+  const { scriptIndicator, nextStepOf } = await import('../components/statusIndicators.js');
+  const base = { submittedAt: '2026-12-01', scriptsReleasedAt: '2026-12-02', scriptApproved: false, eventLog: '[]', scriptAuditStatus: '' };
+  assert.equal(scriptIndicator(base).label, 'Klant kiest');
+  const locked = { ...base, scriptApproved: true, scriptLockedAt: '2026-12-03T10:00:00Z' };
+  assert.equal(scriptIndicator(locked).label, 'Vastgezet');
+  assert.equal(nextStepOf(locked).key, 'waiting_voice');
+  assert.equal(scriptIndicator({ ...locked, scriptLockedAt: '', scriptApproved: false }).label, 'Klant kiest');
+  // once the client confirmed everything the lock no longer changes the status
+  assert.equal(scriptIndicator({ ...locked, finalizedAt: '2026-12-04' }).label, 'Akkoord');
+});
+
+test('variations gate: only proposals that go out need variations, and a changed main is flagged', async () => {
+  const { variationsGate, variationsRequired, hasVariations } = await import('../lib/variationsGate.js');
+  const brief = { needsVariations: true, variationCount: 2, variationsMainSnapshot: '' };
+  const none = { needsVariations: false };
+  assert.equal(variationsRequired(none), false);
+  assert.equal(variationsGate(none, [{ id: 'a', main: 'x' }]).missing.length, 0);
+  assert.equal(variationsRequired(brief), true);
+  const count = variationsGate(brief, []).count;
+  assert.ok(count >= 1);
+  const full = Array.from({ length: count }).map((_, i) => 'variatie ' + (i + 1));
+  const hist = [
+    { id: 'a', main: 'Tekst A', variations: [] },
+    { id: 'b', main: 'Tekst B', variations: full },
+    { id: 'c', main: 'Tekst C', variations: [], send: false },
+    { id: 'd', main: 'Tekst D', variation: 'oude enkele variatie', variations: [] },
+  ];
+  const gate = variationsGate(brief, hist);
+  assert.deepEqual(gate.missing, count > 1 ? ['a', 'd'] : ['a']);
+  assert.equal(hasVariations(hist[1], count), true);
+  const stale = variationsGate({ ...brief, variationsMainSnapshot: JSON.stringify({ b: 'Een eerdere hoofdtekst' }) }, [hist[1]]);
+  assert.deepEqual(stale.stale, ['b']);
+  const fresh = variationsGate({ ...brief, variationsMainSnapshot: JSON.stringify({ b: 'Tekst B' }) }, [hist[1]]);
+  assert.deepEqual(fresh.stale, []);
+});
+
+test('extra voices: part and music are kept, the same voice may serve two parts', async () => {
+  const { normalizeExtraVoices, extraVoiceLines, voiceNamesOf } = await import('../lib/extraVoices.js');
+  const out = normalizeExtraVoices([
+    { name: 'Marloes', part: 'Variatie 2', music: 'Sunny Side' },
+    { name: 'marloes', part: 'Variatie 1' },
+    { name: 'Marloes', part: 'Variatie 2' },
+    { name: 'Daan' },
+    { name: 'Sanne' },
+  ], 'Sanne');
+  assert.equal(out.length, 3);
+  assert.deepEqual(extraVoiceLines({ extraVoices: JSON.stringify(out) }), ['Marloes (Variatie 2, muziek: Sunny Side)', 'marloes (Variatie 1)', 'Daan']);
+  // the reports still count each voice once, by name
+  const names = voiceNamesOf({ selectedVoiceId: 'v', selectedVoiceLabel: 'Sanne', extraVoices: JSON.stringify(out) });
+  assert.deepEqual(names, ['Sanne', 'Marloes', 'Daan']);
+});
+
+test('suggestion: picks are capped, links must be https, the client only sees it once pushed', async () => {
+  const { suggestionOf, cleanDemoLink, MAX_SUGGESTED } = await import('../lib/suggestion.js');
+  assert.equal(MAX_SUGGESTED, 3);
+  assert.deepEqual(suggestionOf({ suggestedVoices: '["a","b","c","d"]' }).voices, ['a', 'b', 'c']);
+  assert.deepEqual(suggestionOf({ suggestedVoices: 'kapot' }).voices, []);
+  assert.equal(cleanDemoLink('https://f.io/abc'), 'https://f.io/abc');
+  assert.equal(cleanDemoLink(''), '');
+  assert.equal(cleanDemoLink('javascript:alert(1)'), null);
+  assert.equal(cleanDemoLink('http://f.io/abc'), null);
+});
+

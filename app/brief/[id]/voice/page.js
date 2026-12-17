@@ -9,6 +9,7 @@ import useMinDelay from '../../../../components/useMinDelay';
 import { useBrief } from '../../../../components/useBrief';
 import { AGE_LABELS } from '../../../../components/flowData';
 import { splitVoices } from '../../../../lib/voiceMatch';
+import { suggestionOf, DEMO_WITH } from '../../../../lib/suggestion';
 
 // Step 5 — mirrors public/voice.html (questions phase, then a curated
 // shortlist of voices to pick from). Voices come from the producer's real
@@ -25,6 +26,7 @@ export default function VoicePage({ params }) {
   // See the identical comment in contact/page.js.
   const returnToOverview = useSearchParams().get('from') === 'overview';
   const { brief, loading, schedulePatch, flushPending, patch } = useBrief(id);
+  const suggested = suggestionOf(brief);
   const showLoader = useMinDelay(loading, 700);
   // See the identical comment in contact/page.js.
   const [navigating, setNavigating] = useState(false);
@@ -134,7 +136,8 @@ export default function VoicePage({ params }) {
         selectedVoiceId: brief.selectedVoiceId || '',
       };
       setForm(next);
-      setPhase(next.selectedVoiceId ? 'voices' : 'questions');
+      // A client TFA made a proposal to goes straight to the voices: the proposal is the first thing they see.
+      setPhase(next.selectedVoiceId || brief.suggestionPushedAt ? 'voices' : 'questions');
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [brief && brief.id]);
@@ -290,7 +293,10 @@ export default function VoicePage({ params }) {
             // character preference" tends to make them reject a perfectly
             // good voice on principle, even when it's genuinely the closest
             // fit. The relaxation still happens silently underneath.
-            const { recommended, others } = curatedVoices();
+            const curated = curatedVoices();
+            const suggestedVoices = suggested.voices.map((vid) => voicePool.find((v) => v.id === vid)).filter(Boolean);
+            const recommended = curated.recommended.filter((v) => !suggested.voices.includes(v.id));
+            const others = curated.others.filter((v) => !suggested.voices.includes(v.id));
               const renderVoice = (voice) => {
                 const isSelected = form.selectedVoiceId === voice.id;
                 const isPlaying = playingId === voice.id;
@@ -298,7 +304,7 @@ export default function VoicePage({ params }) {
                   <div key={voice.id} style={{ background: '#FFFFFF', border: '1.5px solid ' + (isSelected ? '#E6C858' : '#DEDCD7'), borderRadius: 12, padding: '15px 17px', cursor: 'pointer' }} onClick={() => selectVoice(voice)}>
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
                       <div>
-                        <div style={{ fontSize: 14, fontWeight: 600, color: '#1D1D1D' }}>{voice.name}</div>
+                        <div style={{ fontSize: 14, fontWeight: 600, color: '#1D1D1D' }}>{voice.name}{suggested.voices.includes(voice.id) && <span style={{ marginLeft: 8, fontSize: 10.5, fontWeight: 700, letterSpacing: '.05em', textTransform: 'uppercase', color: '#6E5410', background: '#FBF0C8', borderRadius: 999, padding: '2px 8px', verticalAlign: 'middle' }}>Voorstel van TFA</span>}</div>
                         <div style={{ fontSize: 12, color: '#5C5850', marginTop: 2 }}>{(voice.tags || []).join(' · ')}{voice.ageRange ? ' · ' + (AGE_LABELS[voice.ageRange] || voice.ageRange) : ''}</div>
                       </div>
                       <div style={{ width: 22, height: 22, borderRadius: '50%', border: '1.5px solid ' + (isSelected ? '#E6C858' : '#C9C5B9'), background: isSelected ? '#E6C858' : '#FFFFFF' }} />
@@ -333,6 +339,22 @@ export default function VoicePage({ params }) {
             const sectionLabel = { fontSize: 11, fontWeight: 600, letterSpacing: '.08em', textTransform: 'uppercase', color: '#6B675D', margin: '0 0 10px' };
             return (
             <div>
+              {suggested.demoLink && (
+                <div style={{ background: '#FBF9EC', border: '1.5px solid #E6C858', borderRadius: 12, padding: '16px 18px', marginBottom: 18 }}>
+                  <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '.08em', textTransform: 'uppercase', color: '#6E5410' }}>Voorproefje</div>
+                  <div style={{ fontSize: 13.5, color: '#1D1D1D', margin: '6px 0 12px', lineHeight: 1.55 }}>TFA maakte alvast een voorproefje met {suggested.demoWith === 'alleen-stem' ? 'een stem' : 'stem en muziek'}. Luister en kies hieronder wat je het beste vindt.</div>
+                  <a href={suggested.demoLink} target="_blank" rel="noreferrer" className="btn-primary" style={{ display: 'inline-block', textDecoration: 'none', width: 'auto', padding: '11px 20px' }}>Beluister het voorproefje</a>
+                  <div style={{ fontSize: 12, color: '#6E5410', marginTop: 10, lineHeight: 1.5 }}>Alleen luisteren op Frame.io. Reageren in Frame.io kunnen we niet zien. Vertel ons wat je ervan vindt via <a href={`/brief/${id}/review#berichten`} style={{ color: '#383209' }}>Berichten</a>, of kies hieronder.</div>
+                </div>
+              )}
+              {(suggestedVoices.length > 0 || suggested.note) && (
+                <div style={{ marginBottom: 26 }}>
+                  <div style={sectionLabel}>TFA stelt voor</div>
+                  {suggested.note && <div style={{ fontSize: 13.5, color: '#1D1D1D', lineHeight: 1.6, margin: '0 0 12px', whiteSpace: 'pre-wrap' }}>{suggested.note}</div>}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>{suggestedVoices.map(renderVoice)}</div>
+                  {suggestedVoices.length > 0 && <div style={{ ...sectionLabel, marginTop: 28 }}>Of kies zelf een andere stem</div>}
+                </div>
+              )}
               <div style={sectionLabel}>{recommended.length > 1 ? 'Aanbevolen voor jou' : 'Onze aanbeveling voor jou'}</div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                 {recommended.map(renderVoice)}

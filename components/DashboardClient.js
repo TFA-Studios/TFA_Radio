@@ -14,7 +14,7 @@ import BriefingPanel, { ToneCard } from './BriefingPanel';
 import { EmailStatusPanel } from './ProofPanels';
 import { reminderState, agoLabel, daysSince, REMINDER_SHOW_AFTER_DAYS } from '../lib/reminders';
 import Indicator from './Indicator';
-import { scriptIndicator, productionIndicator, nextStepOf, progressOf, wasReleasedBefore } from './statusIndicators';
+import { scriptIndicator, productionIndicator, nextStepOf, progressOf, wasReleasedBefore, scriptRoundOf } from './statusIndicators';
 import { profileOfBrief, answersOfBrief } from '../lib/formProfile';
 import { diffWords, hasDiff, DiffPreview, DiffText } from './textDiff';
 import { SCRIPT_SOURCE_META } from '../lib/reports';
@@ -25,7 +25,9 @@ import { isUnseenBrief } from '../lib/briefState.js';
 import { attentionCount as attentionCountOf } from '../lib/attention.js';
 import { AUTO_ARCHIVE_DAYS } from '../lib/autoArchive.js';
 import MessagesPanel from './MessagesPanel';
-import { staffUnreadMessages } from '../lib/messages.js';
+import { staffUnreadMessages, messagesOf } from '../lib/messages.js';
+import { variationsRequired, hasVariations } from '../lib/variationsGate.js';
+import SuggestionCard from './SuggestionCard';
 import { clientScriptFeedback } from '../lib/scriptAssist.js';
 
 const RANGES = [
@@ -397,6 +399,122 @@ function ScriptBlock({ title, subtitle, length, children }) {
   );
 }
 
+// "Script vastzetten": TFA locks the script on the client's behalf once it was
+// agreed in Berichten (or by phone). The client does not approve a second time;
+// they get a message and an email with a button to the next step. The note is
+// filled with the client's latest script message so the history carries the proof.
+function ScriptLockCard({ brief, drafts, onUpdated }) {
+  const locked = !!brief.scriptLockedAt;
+  const currentMain = (brief.editedScript !== null && brief.editedScript !== undefined ? brief.editedScript : brief.generatedScript) || '';
+  const activeId = (() => { const hit = drafts.find((d) => (d.main || '') === (brief.generatedScript || '')); return hit ? hit.id : (drafts[0] && drafts[0].id) || ''; })();
+  const lastClientMsg = (() => {
+    const mine = messagesOf(brief).filter((m) => m.from === 'klant');
+    const scripty = mine.filter((m) => m.topic === 'script');
+    return (scripty.length ? scripty : mine).slice(-1)[0] || null;
+  })();
+  const [open, setOpen] = useState(false);
+  const [versionId, setVersionId] = useState(activeId);
+  const [text, setText] = useState(currentMain);
+  const [note, setNote] = useState('');
+  const [notify, setNotify] = useState(true);
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState('');
+  const [error, setError] = useState('');
+  const [done, setDone] = useState('');
+  useEffect(() => { setOpen(false); setError(''); setDone(''); setReason(''); }, [brief.id]);
+  function openForm() {
+    setVersionId(activeId);
+    setText(currentMain);
+    setNote(lastClientMsg ? 'Klant in Berichten (' + new Date(lastClientMsg.at || Date.now()).toLocaleDateString('nl-NL', { day: 'numeric', month: 'short' }) + '): "' + String(lastClientMsg.text).slice(0, 400) + '"' : '');
+    setOpen(true);
+    setError('');
+  }
+  const picked = drafts.find((d) => d.id === versionId);
+  const changedProposal = versionId && versionId !== activeId;
+  function onPick(id) {
+    setVersionId(id);
+    const d = drafts.find((x) => x.id === id);
+    if (d) setText(d.main || '');
+  }
+  async function lock() {
+    if (typeof window !== 'undefined' && !window.confirm('Het script vastzetten namens de klant? De klant krijgt een bericht en een e-mail met de tekst en een knop naar de stem en muziek' + (notify ? '.' : ' (zonder e-mail).') + ' Je kunt het later weer openen.')) return;
+    setBusy('lock'); setError('');
+    try {
+      const res = await fetch('/api/dashboard/briefs/' + brief.id + '/script-lock', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ versionId: changedProposal ? versionId : undefined, text, note, notify }) });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) setError(data.message || 'Dat is niet gelukt.');
+      else { onUpdated(data.brief); setOpen(false); setDone(data.emailed ? 'Vastgezet. De klant kreeg een bericht en een e-mail.' : 'Vastgezet. Het bericht staat in SpotFlow' + (notify ? ', maar de e-mail is niet verstuurd.' : '.')); }
+    } catch (e) { setError('Geen verbinding. Probeer het opnieuw.'); }
+    setBusy('');
+  }
+  async function unlock() {
+    if (typeof window !== 'undefined' && !window.confirm('Het script weer openen? De klant kan dan weer zelf een keuze maken. Er wordt niets naar de klant gestuurd.')) return;
+    setBusy('unlock'); setError('');
+    try {
+      const res = await fetch('/api/dashboard/briefs/' + brief.id + '/script-lock', { method: 'DELETE', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ reason }) });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) setError(data.message || 'Dat is niet gelukt.');
+      else { onUpdated(data.brief); setDone(''); setReason(''); }
+    } catch (e) { setError('Geen verbinding. Probeer het opnieuw.'); }
+    setBusy('');
+  }
+  const btn = { border: '1px solid #D8D4C8', background: '#fff', borderRadius: 8, padding: '8px 14px', fontSize: 13, fontWeight: 600, cursor: 'pointer', color: '#1D1D1D' };
+  const field = { width: '100%', boxSizing: 'border-box', border: '1px solid #D4CFC0', borderRadius: 8, padding: '9px 11px', fontSize: 13.5, lineHeight: 1.55, fontFamily: 'inherit', resize: 'vertical' };
+
+  if (locked) {
+    return (
+      <div style={{ margin: '0 0 14px', background: '#F2F7EC', border: '1px solid #C9DDB8', borderRadius: 10, padding: '12px 14px' }} data-script-lock="locked">
+        <div style={{ fontSize: 12.5, fontWeight: 700, color: '#2F5D1E' }}>Script vastgezet namens de klant · {formatShortDateTime(brief.scriptLockedAt)}</div>
+        <div style={{ fontSize: 12.5, color: '#3E4A35', marginTop: 4, lineHeight: 1.5 }}>De klant hoeft het script niet nog eens goed te keuren en kan verder met de stem en de muziek.</div>
+        {brief.scriptLockedNote && <div style={{ fontSize: 12.5, color: '#3E4A35', marginTop: 6, lineHeight: 1.5, whiteSpace: 'pre-wrap' }}><b>Afspraak:</b> {brief.scriptLockedNote}</div>}
+        {!brief.finalizedAt && (
+          <div style={{ marginTop: 10, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+            <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Reden om te heropenen (optioneel)" style={{ ...field, width: 'auto', flex: '1 1 220px', resize: 'none' }} />
+            <button type="button" disabled={!!busy} onClick={unlock} style={btn}>{busy === 'unlock' ? 'Bezig…' : 'Script weer openen'}</button>
+          </div>
+        )}
+        {error && <div style={{ fontSize: 12.5, color: '#C2513F', marginTop: 6 }}>{error}</div>}
+      </div>
+    );
+  }
+  if (brief.finalizedAt || !brief.scriptsReleasedAt) return null;
+  return (
+    <div style={{ margin: '0 0 14px' }} data-script-lock="open">
+      {done && <div style={{ fontSize: 12.5, color: '#2F5D1E', marginBottom: 8 }}>{done}</div>}
+      {!open ? (
+        <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+          <button type="button" onClick={openForm} style={btn}>Script vastzetten namens de klant</button>
+          <span style={{ fontSize: 12, color: '#6B675D', lineHeight: 1.5 }}>Voor als jullie het in Berichten of per telefoon eens zijn geworden.</span>
+        </div>
+      ) : (
+        <div style={{ background: '#FBF9EC', border: '1px solid #E6DDA8', borderRadius: 10, padding: '14px 16px' }}>
+          <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 8 }}>Script vastzetten namens de klant</div>
+          {drafts.length > 1 && (
+            <label style={{ display: 'block', fontSize: 12, color: '#5C5850', marginBottom: 8 }}>
+              Welk voorstel?{' '}
+              <select value={versionId} onChange={(e) => onPick(e.target.value)} style={{ border: '1px solid #D4CFC0', borderRadius: 8, padding: '6px 8px', fontSize: 13, background: '#fff' }}>
+                {drafts.map((d, i) => <option key={d.id} value={d.id}>Voorstel {i + 1}</option>)}
+              </select>
+            </label>
+          )}
+          <div style={{ fontSize: 12, color: '#5C5850', marginBottom: 4 }}>De afgesproken tekst (de klant ziet precies dit):</div>
+          <GaugeBox text={text} brief={brief}><AutoTextarea minHeight={110} style={field} value={text} onChange={(e) => setText(e.target.value)} /></GaugeBox>
+          <div style={{ fontSize: 12, color: '#5C5850', margin: '12px 0 4px' }}>Wat is er afgesproken? (komt in de Historie{lastClientMsg ? ', ingevuld met het laatste bericht van de klant' : ''})</div>
+          <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} style={field} placeholder="Bijvoorbeeld: klant gaf per telefoon akkoord op deze versie" />
+          <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 12.5, color: '#3A372F', margin: '10px 0' }}>
+            <input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} /> Klant een e-mail sturen met de tekst en een knop naar stem en muziek
+          </label>
+          {error && <div style={{ fontSize: 12.5, color: '#C2513F', marginBottom: 6 }}>{error}</div>}
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button type="button" disabled={!!busy || !text.trim()} onClick={lock} style={{ ...btn, background: '#1D1D1D', color: '#fff', borderColor: '#1D1D1D', opacity: !text.trim() ? 0.5 : 1 }}>{busy === 'lock' ? 'Bezig…' : 'Vastzetten'}</button>
+            <button type="button" disabled={!!busy} onClick={() => setOpen(false)} style={btn}>Annuleren</button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function ScriptDraftsPanel({ brief, onUpdated, cardStyle, onMessage }) {
   let drafts = [];
   try {
@@ -468,6 +586,13 @@ function ScriptDraftsPanel({ brief, onUpdated, cardStyle, onMessage }) {
 
   const sendOf = (d) => (sendPending[d.id] !== undefined ? sendPending[d.id] : isSending(d));
   const sendCount = drafts.filter(sendOf).length;
+  // Variations are written after the main check: the proposals that go out need
+  // them before release, and a changed main text asks for new ones.
+  const vReq = variationsRequired(brief);
+  const vCount = vReq ? variationsCountOf(brief) : 0;
+  const vSnap = (() => { try { const x = brief.variationsMainSnapshot ? JSON.parse(brief.variationsMainSnapshot) : {}; return x && typeof x === 'object' ? x : {}; } catch (e) { return {}; } })();
+  const vMissing = vReq ? drafts.filter((d) => sendOf(d) && (d.main || '').trim() && !hasVariations(d, vCount)) : [];
+  const vStale = vReq ? drafts.filter((d) => sendOf(d) && hasVariations(d, vCount) && typeof vSnap[d.id] === 'string' && vSnap[d.id].trim() !== (d.main || '').trim()) : [];
   async function toggleSend(d, on) {
     if (on && sendCount >= MAX_SEND) { setError('Je kunt maximaal ' + MAX_SEND + ' voorstellen versturen. Zet eerst een ander voorstel uit.'); return; }
     setSendPending((cur) => ({ ...cur, [d.id]: on }));
@@ -613,10 +738,13 @@ function ScriptDraftsPanel({ brief, onUpdated, cardStyle, onMessage }) {
 
       {released && !brief.finalizedAt && brief.scriptAuditStatus === 'nofit' && (
         <div style={{ margin: '10px 0 12px', background: '#FBF3F1', border: '1px solid #E3B8AF', borderRadius: 10, padding: '12px 14px' }}>
-          <div style={{ fontSize: 12.5, fontWeight: 700, color: '#8A2E1E' }}>De klant zegt dat geen van de voorstellen past</div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <div style={{ fontSize: 12.5, fontWeight: 700, color: '#8A2E1E' }}>De klant wil iets anders aan het script</div>
+            {scriptRoundOf(brief) >= 3 && <span style={{ fontSize: 11, fontWeight: 700, color: '#8A2E1E', background: '#F3D9D3', borderRadius: 999, padding: '2px 8px' }}>Ronde {scriptRoundOf(brief)}</span>}
+          </div>
           {brief.scriptAuditReply && <div style={{ fontSize: 13, color: '#1D1D1D', marginTop: 5, lineHeight: 1.5, whiteSpace: 'pre-wrap' }}>&ldquo;{brief.scriptAuditReply}&rdquo;</div>}
           <div style={{ fontSize: 12, color: '#5C5850', marginTop: 6, lineHeight: 1.5 }}>
-            Neem contact op met de klant, of neem de voorstellen terug, schrijf nieuwe en geef ze opnieuw vrij.
+            Pas het voorstel aan met deze feedback: neem de voorstellen terug, werk ze bij (de AI kan helpen via &ldquo;Nieuw voorstel schrijven&rdquo;) en geef ze opnieuw vrij. {scriptRoundOf(brief) >= 3 ? 'Dit is al de ' + scriptRoundOf(brief) + 'e ronde: bespreek het eventueel in Berichten.' : 'Gaat het over een detail, dan kan het ook via Berichten.'}
           </div>
           <div style={{ marginTop: 8, display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
             <button type="button" onClick={() => onMessage && onMessage('script')} style={{ border: 0, background: 'transparent', padding: 0, fontSize: 12.5, fontWeight: 600, color: '#383209', textDecoration: 'underline', cursor: 'pointer' }}>Bericht aan klant</button>
@@ -636,11 +764,13 @@ function ScriptDraftsPanel({ brief, onUpdated, cardStyle, onMessage }) {
               }}
               style={{ border: '1px solid #D8D4C8', background: '#fff', borderRadius: 8, padding: '7px 12px', fontSize: 12.5, fontWeight: 600, cursor: 'pointer' }}
             >
-              {busy === 'reopen' ? 'Bezig…' : 'Voorstellen terugnemen en opnieuw schrijven'}
+              {busy === 'reopen' ? 'Bezig…' : 'Voorstellen terugnemen en aanpassen'}
             </button>
           </div>
         </div>
       )}
+
+      {released && <ScriptLockCard brief={brief} drafts={drafts} onUpdated={onUpdated} />}
 
       {drafts.length === 0 && !released && (
         <div style={{ marginBottom: 12 }}>
@@ -672,7 +802,7 @@ function ScriptDraftsPanel({ brief, onUpdated, cardStyle, onMessage }) {
       )}
       {running && (
         <div style={{ marginBottom: 12, background: '#FFFFFF', border: '1px solid #ECE9DF', borderRadius: 10, padding: '10px 12px', fontSize: 12.5, color: '#383209', lineHeight: 1.5 }}>
-          <b>{job.kind === 'regenerate' || job.kind === 'initial' ? 'De scriptvoorstellen worden geschreven' : job.kind === 'combine' ? 'Er wordt een gecombineerd voorstel geschreven' : 'Er wordt een voorstel geschreven'}</b>
+          <b>{job.kind === 'variations' ? 'De variaties worden geschreven' : job.kind === 'regenerate' || job.kind === 'initial' ? 'De scriptvoorstellen worden geschreven' : job.kind === 'combine' ? 'Er wordt een gecombineerd voorstel geschreven' : 'Er wordt een voorstel geschreven'}</b>
           {' '}op de achtergrond; dit kan tot een minuut duren. Je kunt gewoon verder werken of een andere brief openen: het verschijnt hier vanzelf.
         </div>
       )}
@@ -699,6 +829,24 @@ function ScriptDraftsPanel({ brief, onUpdated, cardStyle, onMessage }) {
               <li key={vi}><b>{varCount > 1 ? 'Variatie ' + (vi + 1) : 'Variatie'}:</b> {variationInfoLabelFull(v) || <span style={{ color: '#6B675D' }}>de klant gaf geen toelichting</span>}</li>
             ))}
           </ul>
+        </div>
+      )}
+
+      {!released && vReq && !running && (vMissing.length > 0 || vStale.length > 0) && (
+        <div style={{ marginBottom: 12, background: '#FBF9EC', border: '1px solid #E6DDA8', borderRadius: 12, padding: '12px 14px' }} data-variations-gate="1">
+          <div style={{ fontSize: 13, fontWeight: 700 }}>
+            {vMissing.length > 0
+              ? 'Variaties nog niet gemaakt voor ' + vMissing.length + ' voorstel' + (vMissing.length === 1 ? '' : 'len')
+              : 'Hoofdspot gewijzigd na het maken van de variaties'}
+          </div>
+          <div style={{ fontSize: 12.5, color: '#5C5850', margin: '4px 0 10px', lineHeight: 1.5 }}>
+            {vMissing.length > 0
+              ? 'Controleer eerst de hoofdspots en pas ze aan. Daarna schrijft SpotFlow de variaties bij elk voorstel dat naar de klant gaat, op basis van de brief en jouw definitieve hoofdtekst.'
+              : 'Voor ' + vStale.length + ' voorstel' + (vStale.length === 1 ? '' : 'len') + ' is de hoofdtekst veranderd nadat de variaties zijn geschreven. Maak ze opnieuw, zodat hoofdspot en variaties bij elkaar passen.'}
+          </div>
+          <button type="button" disabled={!!busy} onClick={() => call('POST', { action: 'variations' }, 'variations')} style={{ ...btnSecondary, background: '#1D1D1D', color: '#fff', borderColor: '#1D1D1D' }}>
+            {busy === 'variations' ? 'Bezig…' : vMissing.length > 0 ? 'Variaties maken voor de gekozen voorstellen' : 'Variaties opnieuw maken'}
+          </button>
         </div>
       )}
 
@@ -914,13 +1062,14 @@ function ScriptDraftsPanel({ brief, onUpdated, cardStyle, onMessage }) {
       {!released && (
         <>
           <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', paddingTop: 4 }}>
-            <button type="button" disabled={!!busy || running || sendCount === 0 || sendCount > MAX_SEND} onClick={release} className="btn-primary" style={{ padding: '11px 20px', flex: 'none' }}>
+            <button type="button" disabled={!!busy || running || sendCount === 0 || sendCount > MAX_SEND || vMissing.length > 0} onClick={release} className="btn-primary" style={{ padding: '11px 20px', flex: 'none' }}>
               {busy === 'release' ? 'Bezig…' : (wasReleasedBefore(brief) ? 'Opnieuw vrijgeven aan klant' : 'Vrijgeven aan klant') + (drafts.length ? ' (' + sendCount + ' van ' + drafts.length + ' voorstellen)' : '')}
             </button>
             <button type="button" disabled={!!busy || running} onClick={() => setRegenOpen(!regenOpen)} aria-expanded={regenOpen} style={{ ...btnSecondary, background: regenOpen ? '#F4F1E4' : '#fff' }}>
               Alles opnieuw schrijven…
             </button>
           </div>
+          {vMissing.length > 0 && <div style={{ fontSize: 12, color: '#8A6A12', marginTop: 8, lineHeight: 1.5 }}>Vrijgeven kan pas als de voorstellen die naar de klant gaan hun variaties hebben. Maak ze hierboven.</div>}
           {regenOpen && (
             <div style={{ marginTop: 12 }}>
               <div style={{ fontSize: 12.5, color: '#383209', marginBottom: 5, lineHeight: 1.5 }}>
@@ -1044,11 +1193,14 @@ function ChangeVoice({ brief, onUpdated }) {
 function extraVoiceNames(b) {
   try { const v = JSON.parse((b && b.extraVoices) || '[]'); return Array.isArray(v) ? v.map((x) => x && x.name).filter(Boolean) : []; } catch (e) { return []; }
 }
+function extraVoiceItems(b) {
+  try { const v = JSON.parse((b && b.extraVoices) || '[]'); return Array.isArray(v) ? v.filter((x) => x && x.name) : []; } catch (e) { return []; }
+}
 function extraVoiceCount(b) {
   try { const v = JSON.parse((b && b.extraVoices) || '[]'); return Array.isArray(v) ? v.length : 0; } catch (e) { return 0; }
 }
 
-function ExtraVoices({ brief, poolVoices, PlayBtn, Progress, onUpdated }) {
+function ExtraVoices({ brief, poolVoices, poolTracks, PlayBtn, Progress, onUpdated }) {
   const list = (() => { try { const v = JSON.parse(brief.extraVoices || '[]'); return Array.isArray(v) ? v : []; } catch (e) { return []; } })();
   const [known, setKnown] = useState([]);
   const [draft, setDraft] = useState('');
@@ -1073,10 +1225,14 @@ function ExtraVoices({ brief, poolVoices, PlayBtn, Progress, onUpdated }) {
   const used = new Set(list.map((v) => String(v.name).toLowerCase()).concat([String(brief.selectedVoiceLabel || '').toLowerCase()]));
   const options = known.filter((v) => !used.has(String(v.name).toLowerCase()));
   const add = () => { const name = draft.trim(); if (!name || busy) return; save(list.concat([{ name }])); };
+  // Which part of the spot a voice is for, and its music. Both optional; an old row without them keeps working.
+  const varN = brief.needsVariations ? variationsCountOf(brief) : 0;
+  const partOptions = ['Hoofdspot'].concat(Array.from({ length: varN }).map((_, i) => 'Variatie ' + (i + 1))).concat(varN > 1 ? ['Alle variaties'] : []);
+  const setField = (idx, patch) => save(list.map((x, i) => (i === idx ? { ...x, ...patch } : x)));
   return (
     <div style={{ marginTop: 20, paddingTop: 20, borderTop: '1px solid #ECE9DF' }}>
       <div style={{ ...META_TEXT, fontWeight: 600, marginBottom: 8 }}>Extra stemmen</div>
-      {list.map((v) => {
+      {list.map((v, idx) => {
         const match = poolVoices ? poolVoices.find((x) => x.id === v.id) : null;
         const pid = 'xv:' + (v.id || v.name);
         return (
@@ -1089,9 +1245,19 @@ function ExtraVoices({ brief, poolVoices, PlayBtn, Progress, onUpdated }) {
                 style={{ flex: 'none', border: 0, background: 'transparent', color: '#8A8678', fontSize: 18, lineHeight: 1, cursor: 'pointer', padding: '2px 6px' }}>×</button>
             </div>
             <div style={{ marginLeft: match && match.audioUrl ? 44 : 0, maxWidth: 360 }}><Progress id={pid} /></div>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 6, marginLeft: match && match.audioUrl ? 44 : 0 }}>
+              <input list={'xp-' + brief.id} defaultValue={v.part || ''} key={'p' + pid + (v.part || '')} placeholder="Onderdeel (optioneel)" aria-label={'Onderdeel voor ' + v.name} maxLength={40} disabled={busy}
+                onBlur={(e) => { const val = e.target.value.trim(); if (val !== (v.part || '')) setField(idx, { part: val }); }}
+                style={{ width: 160, border: '1px solid #E3DFD2', borderRadius: 7, padding: '5px 8px', fontSize: 12.5, background: '#fff' }} />
+              <input list={'xm-' + brief.id} defaultValue={v.music || ''} key={'m' + pid + (v.music || '')} placeholder="Muziek (optioneel)" aria-label={'Muziek voor ' + v.name} maxLength={80} disabled={busy}
+                onBlur={(e) => { const val = e.target.value.trim(); if (val !== (v.music || '')) setField(idx, { music: val }); }}
+                style={{ width: 200, border: '1px solid #E3DFD2', borderRadius: 7, padding: '5px 8px', fontSize: 12.5, background: '#fff' }} />
+            </div>
           </div>
         );
       })}
+      <datalist id={'xp-' + brief.id}>{partOptions.concat(['Anders']).map((o) => <option key={o} value={o} />)}</datalist>
+      <datalist id={'xm-' + brief.id}>{(poolTracks || []).map((t) => <option key={t.id} value={t.title} />)}</datalist>
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
         <input
           list={'xv-' + brief.id}
@@ -1109,7 +1275,7 @@ function ExtraVoices({ brief, poolVoices, PlayBtn, Progress, onUpdated }) {
           Toevoegen
         </button>
       </div>
-      <div style={{ ...META_TEXT, marginTop: 6 }}>Staat de naam er niet bij? Typ hem gewoon in, hij blijft daarna in de lijst staan.</div>
+      <div style={{ ...META_TEXT, marginTop: 6 }}>Staat de naam er niet bij? Typ hem gewoon in, hij blijft daarna in de lijst staan. Per stem kun je het onderdeel (bijvoorbeeld Variatie 2) en de muziek erbij zetten; dat komt in de Afgerond-tabel en de leveringsmail.</div>
       {err && <div role="alert" style={{ color: '#9A2B1F', fontSize: 12, marginTop: 6 }}>{err}</div>}
     </div>
   );
@@ -1244,7 +1410,7 @@ function SentVsClient({ sent, client, sentLabel = 'Wat wij stuurden', clientLabe
 
 // The steps of the script check, newest first, so it is always clear what the
 // latest thing is: what we sent, what the client changed, what we answered.
-const SCRIPT_FLOW_TYPES = ['released', 'script_chosen', 'client_edit', 'script_approved', 'script_changed_after_confirm', 'finalized', 'audit_counter', 'counter_replied', 'counter_accepted', 'audit_approved', 'audit_withdrawn', 'review_approved', 'no_fit'];
+const SCRIPT_FLOW_TYPES = ['released', 'script_chosen', 'client_edit', 'script_approved', 'script_changed_after_confirm', 'finalized', 'audit_counter', 'counter_replied', 'counter_accepted', 'audit_approved', 'audit_withdrawn', 'review_approved', 'no_fit', 'script_locked', 'script_unlocked'];
 function scriptFlowEvents(brief) {
   try {
     const parsed = brief.eventLog ? JSON.parse(brief.eventLog) : [];
@@ -2664,6 +2830,18 @@ export default function DashboardClient({ briefs, readOnly = false }) {
     ) : null);
     return (
       <div style={refCardStyle}>
+        {!readOnly && (
+          <SuggestionCard
+            brief={selected}
+            pool={mediaPool}
+            PlayBtn={PlayBtn}
+            Progress={Progress}
+            onUpdated={(updated) => {
+              setRows((cur) => cur.map((b) => (b.id === updated.id ? { ...b, ...updated } : b)));
+              setSelected((cur) => (cur && cur.id === updated.id ? { ...cur, ...updated } : cur));
+            }}
+          />
+        )}
         <div>
           <ModalSectionTitle>Stem</ModalSectionTitle>
           {selected.selectedVoiceLabel ? (
@@ -2681,6 +2859,7 @@ export default function DashboardClient({ briefs, readOnly = false }) {
             <ExtraVoices
               brief={selected}
               poolVoices={mediaPool ? mediaPool.voices : null}
+              poolTracks={mediaPool ? mediaPool.tracks : null}
               PlayBtn={PlayBtn}
               Progress={Progress}
               onUpdated={(updated) => {
@@ -3230,10 +3409,17 @@ export default function DashboardClient({ briefs, readOnly = false }) {
                           const extras = extraVoiceNames(b);
                           if (!b.selectedVoiceLabel && !extras.length) return <span style={{ color: '#6B675D' }}>—</span>;
                           const all = [b.selectedVoiceLabel].concat(extras).filter(Boolean);
+                          const items = extraVoiceItems(b);
                           return (
                             <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 14 }}>
                               <span style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-                                {all.map((n) => <span key={n} style={{ fontWeight: 600, whiteSpace: 'nowrap' }}>{n}</span>)}
+                                {b.selectedVoiceLabel && <span style={{ fontWeight: 600, whiteSpace: 'nowrap' }}>{b.selectedVoiceLabel}</span>}
+                                {items.map((x, xi) => (
+                                  <span key={x.name + xi} style={{ fontWeight: 600, whiteSpace: 'nowrap' }}>
+                                    {x.name}
+                                    {(x.part || x.music) && <span style={{ fontWeight: 400, color: '#6B675D', fontSize: 12 }}>{' · ' + [x.part, x.music ? 'muziek: ' + x.music : ''].filter(Boolean).join(' · ')}</span>}
+                                  </span>
+                                ))}
                               </span>
                               <button type="button" aria-label={(extras.length ? 'Kopieer stemmen van ' : 'Kopieer stem van ') + (b.companyName || 'klant')} onClick={() => copyText(all.join(', '), b.id + ':voice')} style={copyBtn}>{copied === b.id + ':voice' ? 'Gekopieerd' : (extras.length ? 'Kopieer alle' : 'Kopieer')}</button>
                             </span>
@@ -3591,6 +3777,9 @@ export default function DashboardClient({ briefs, readOnly = false }) {
                       </div>
                       <div style={{ fontSize: 11, color: '#6B675D' }}>
                         Voegt nu ({formatDateTime(new Date().toISOString())}) toe als nieuwe map binnen dezelfde Frame.io-link.
+                      </div>
+                      <div style={{ fontSize: 11.5, color: '#6E5410', background: '#FBF9EC', border: '1px solid #EAE3C4', borderRadius: 8, padding: '8px 10px', lineHeight: 1.5 }}>
+                        Zet in Frame.io de reacties uit voor deze share. De klant leest op de reviewpagina dat hij alleen kan luisteren en dat feedback in SpotFlow gaat.
                       </div>
                       {reviewError && (
                         <div style={{ fontSize: 12, fontWeight: 600, color: '#C2513F' }}>
@@ -4084,6 +4273,7 @@ export default function DashboardClient({ briefs, readOnly = false }) {
             <div style={{ marginTop: 24 }}>
               <MessagesPanel
                 brief={selected}
+                onLockScript={() => { setModalTab('script'); if (modalBodyRef.current) modalBodyRef.current.scrollTo({ top: 0 }); }}
                 cardStyle={refCardStyle}
                 initialTopic={messageTopic}
                 onUpdated={(updated) => {

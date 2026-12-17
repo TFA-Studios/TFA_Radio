@@ -19,7 +19,7 @@ function when(iso) {
 const field = { width: '100%', boxSizing: 'border-box', border: '1px solid #D4CFC0', borderRadius: 8, padding: '10px 12px', fontSize: 13.5, lineHeight: 1.5, fontFamily: 'inherit', resize: 'vertical', background: '#FFFFFF', color: '#1D1D1D' };
 const selectSty = { width: 'auto', border: '1px solid #D4CFC0', borderRadius: 8, padding: '8px 10px', fontSize: 13, background: '#FFFFFF', color: '#1D1D1D' };
 
-export default function MessagesPanel({ brief, cardStyle, initialTopic, onUpdated }) {
+export default function MessagesPanel({ brief, cardStyle, initialTopic, onUpdated, onLockScript }) {
   const list = messagesOf(brief);
   const [text, setText] = useState('');
   const [topic, setTopic] = useState(MESSAGE_TOPICS[initialTopic] ? initialTopic : 'algemeen');
@@ -85,6 +85,9 @@ export default function MessagesPanel({ brief, cardStyle, initialTopic, onUpdate
                     {m.via && <span style={{ fontWeight: 600, color: '#6E5410' }}> · via {m.via}, door ons toegevoegd</span>}
                   </div>
                   <div style={{ fontSize: 13.5, lineHeight: 1.6, color: '#1D1D1D', whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{m.text}</div>
+                  {!mine && m.topic === 'script' && onLockScript && brief.scriptsReleasedAt && !brief.finalizedAt && !brief.scriptLockedAt && (
+                    <button type="button" onClick={onLockScript} style={{ marginTop: 6, border: 0, background: 'transparent', padding: 0, fontSize: 12, fontWeight: 600, color: '#383209', textDecoration: 'underline', cursor: 'pointer' }}>Script vastzetten op basis hiervan</button>
+                  )}
                 </div>
               </div>
             );

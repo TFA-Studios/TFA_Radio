@@ -46,15 +46,19 @@ export async function PUT(request, { params }) {
       match = await createVoice({ name: item.name, hidden: true });
       byName.set(item.name.toLowerCase(), match);
     }
-    resolved.push({ id: match.id, name: match.name || item.name });
+    const entry = { id: match.id, name: match.name || item.name };
+    if (item.part) entry.part = item.part;
+    if (item.music) entry.music = item.music;
+    resolved.push(entry);
   }
 
-  const before = JSON.stringify((() => { try { return JSON.parse(brief.extraVoices || '[]'); } catch (e) { return []; } })().map((v) => v.name));
+  const lineOf = (v) => v.name + (v.part ? ' [' + v.part + ']' : '') + (v.music ? ' {' + v.music + '}' : '');
+  const before = (() => { try { return JSON.parse(brief.extraVoices || '[]').map(lineOf).join('|'); } catch (e) { return ''; } })();
   await setExtraVoices(params.id, resolved);
-  if (before !== JSON.stringify(resolved.map((v) => v.name))) {
+  if (before !== resolved.map(lineOf).join('|')) {
     await logBriefEvent(params.id, {
       actor: 'tfa', type: 'extra_voices',
-      text: resolved.length ? 'Extra stemmen: ' + resolved.map((v) => v.name).join(', ') : 'Extra stemmen verwijderd',
+      text: resolved.length ? 'Extra stemmen: ' + resolved.map((v) => v.name + (v.part ? ' (' + v.part + (v.music ? ', muziek: ' + v.music : '') + ')' : (v.music ? ' (muziek: ' + v.music + ')' : ''))).join(', ') : 'Extra stemmen verwijderd',
     });
   }
   const fresh = await getBrief(params.id);

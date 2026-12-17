@@ -1,13 +1,11 @@
 'use client';
 
-import { useEffect, useRef, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import StepShell from '../../../../../components/StepShell';
 import Preloader from '../../../../../components/Preloader';
 import useMinDelay from '../../../../../components/useMinDelay';
-import LengthMeter from '../../../../../components/LengthMeter';
-import { estimateSeconds, syllableCountOf, variationsCountOf, parseVariationScripts, parseVariationInfo, variationInfoLabel } from '../../../../../components/flowData';
-import { diffWords, DiffPreview } from '../../../../../components/textDiff';
+import { variationsCountOf, parseVariationScripts, parseVariationInfo, variationInfoLabel } from '../../../../../components/flowData';
 
 // Dedicated subpage for reviewing/customizing each requested variation of
 // the (already-approved) hoofdspot script — split out of script/page.js per
@@ -20,20 +18,16 @@ import { diffWords, DiffPreview } from '../../../../../components/textDiff';
 export default function ScriptVariationsPage({ params }) {
   const { id } = params;
   const router = useRouter();
-  // See the identical comment in contact/page.js.
   const returnToOverview = useSearchParams().get('from') === 'overview';
   const [brief, setBrief] = useState(null);
   const [firstLoadDone, setFirstLoadDone] = useState(false);
   const showLoader = useMinDelay(!firstLoadDone, 700);
   const [navigating, setNavigating] = useState(false);
-  const [variations, setVariations] = useState([]);
-  const [activeVarIdx, setActiveVarIdx] = useState(0);
-  const [savedFlash, setSavedFlash] = useState({});
-  const savedFlashTimers = useRef({});
-  const varFocusedMap = useRef({});
-  const variationsSaveTimer = useRef(null);
-  const variationsSavePending = useRef(false);
-  const prevMainRef = useRef('');
+  const [noFitOpen, setNoFitOpen] = useState(false);
+  const [noFitText, setNoFitText] = useState('');
+  const [noFitWhich, setNoFitWhich] = useState('all');
+  const [noFitBusy, setNoFitBusy] = useState(false);
+  const [noFitError, setNoFitError] = useState('');
 
   const fetchBrief = useCallback(async () => {
     try {
@@ -53,105 +47,28 @@ export default function ScriptVariationsPage({ params }) {
       await fetchBrief();
       if (!cancelled) setFirstLoadDone(true);
     })();
-    const interval = setInterval(async () => {
-      const anyVarFocused = Object.values(varFocusedMap.current).some(Boolean);
-      if (anyVarFocused) return;
-      await fetchBrief();
-    }, 2000);
-    return () => {
-      cancelled = true;
-      clearInterval(interval);
-    };
+    const interval = setInterval(() => { if (!document.hidden) fetchBrief(); }, 5000);
+    return () => { cancelled = true; clearInterval(interval); };
   }, [fetchBrief]);
 
-  useEffect(() => {
-    if (!brief) return;
-    const generatedText = brief.generatedScript || '';
-    const text = brief.editedScript !== null && brief.editedScript !== undefined ? brief.editedScript : generatedText;
-    const count = variationsCountOf(brief);
-    const stored = parseVariationScripts(brief);
-    const prevMain = prevMainRef.current;
-    if (!variationsSavePending.current) {
-      setVariations((current) => {
-        const next = [];
-        for (let idx = 0; idx < count; idx++) {
-          if (varFocusedMap.current[idx]) {
-            next.push(current[idx] !== undefined ? current[idx] : (stored[idx] !== undefined ? stored[idx] : text));
-            continue;
-          }
-          const storedVal = stored[idx];
-          if (storedVal === undefined) {
-            next.push(text);
-          } else if (storedVal === prevMain) {
-            next.push(text);
-          } else {
-            next.push(storedVal);
-          }
-        }
-        return next;
-      });
-    }
-    prevMainRef.current = text;
-  }, [brief]);
-
-  function scheduleVariationsSave(arr, savedIdx) {
-    variationsSavePending.current = true;
-    clearTimeout(variationsSaveTimer.current);
-    variationsSaveTimer.current = setTimeout(() => {
-      fetch(`/api/briefs/${id}/edit`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ variationScripts: JSON.stringify(arr) }),
-      })
-        .then((res) => {
-          if (!res.ok || savedIdx === undefined) return;
-          setSavedFlash((f) => ({ ...f, [savedIdx]: true }));
-          clearTimeout(savedFlashTimers.current[savedIdx]);
-          savedFlashTimers.current[savedIdx] = setTimeout(() => {
-            setSavedFlash((f) => ({ ...f, [savedIdx]: false }));
-          }, 2000);
-        })
-        .catch(() => {})
-        .finally(() => {
-          variationsSavePending.current = false;
-        });
-    }, 350);
-  }
-
-  function onVarChange(idx, value) {
-    setSavedFlash((f) => (f[idx] ? { ...f, [idx]: false } : f));
-    setVariations((current) => {
-      const next = current.slice();
-      next[idx] = value;
-      scheduleVariationsSave(next, idx);
-      return next;
-    });
-  }
-
-  function resetVar(idx, mainText) {
-    setVariations((current) => {
-      const next = current.slice();
-      next[idx] = mainText;
-      fetch(`/api/briefs/${id}/edit`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ variationScripts: JSON.stringify(next) }),
-      }).catch(() => {});
-      return next;
-    });
-  }
-
-  async function continueToVoice() {
-    setNavigating(true);
-    clearTimeout(variationsSaveTimer.current);
+  async function sendNoFit() {
+    const msg = noFitText.trim();
+    if (!msg) { setNoFitError('Vertel kort wat er anders moet.'); return; }
+    setNoFitBusy(true);
+    setNoFitError('');
     try {
-      await fetch(`/api/briefs/${id}/edit`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ variationScripts: JSON.stringify(variations) }),
-      });
-    } catch (e) {}
-    router.push(returnToOverview ? `/brief/${id}/overview` : `/brief/${id}/voice`);
+      const body = { message: msg };
+      if (noFitWhich !== 'all') { body.scope = 'variation'; body.variation = parseInt(noFitWhich, 10); }
+      const res = await fetch(`/api/briefs/${id}/no-fit`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      if (!res.ok) throw new Error('failed');
+      const data = await res.json().catch(() => null);
+      if (data) setBrief(data); else await fetchBrief();
+      setNoFitOpen(false);
+      setNoFitText('');
+    } catch (e) {
+      setNoFitError('Versturen is niet gelukt. Probeer het nog eens.');
+    }
+    setNoFitBusy(false);
   }
 
   if (showLoader || navigating) return <Preloader />;
@@ -169,9 +86,12 @@ export default function ScriptVariationsPage({ params }) {
   }
 
   const spotLength = brief.hoofdspotLength || '20';
-  const target = parseInt(spotLength, 10) || 20;
   const variationCount = variationsCountOf(brief);
   const scriptText = brief.editedScript !== null && brief.editedScript !== undefined ? brief.editedScript : (brief.generatedScript || '');
+  const stored = parseVariationScripts(brief);
+  const infos = parseVariationInfo(brief);
+  const waitingForTfa = brief.scriptAuditStatus === 'nofit';
+  const boxStyle = { background: '#F8F6EF', border: '1px solid #ECE9DF', borderRadius: 10, padding: '14px 16px', fontSize: 15, lineHeight: 1.7, color: '#1D1D1D', whiteSpace: 'pre-wrap' };
 
   return (
     <StepShell
@@ -182,106 +102,62 @@ export default function ScriptVariationsPage({ params }) {
       bigNum="04"
       kicker="Script goedgekeurd"
       title={variationCount > 1 ? 'Jouw variaties' : 'Jouw variatie'}
-      hint={
-        'Je gaf aan ' + (variationCount > 1 ? `${variationCount} variaties` : 'een variatie') +
-        ' nodig te hebben. Onze copywriter schreef ' + (variationCount > 1 ? 'ze' : 'hem') +
-        ' op basis van wat je in je brief vertelde, gebaseerd op je goedgekeurde script. Pas de tekst gerust aan waar het anders moet; alles wordt automatisch bewaard zodra je typt. Let op: een variatie volgt altijd je hoofdscript. Tekst die in alle versies hetzelfde is, pas je dus op de vorige pagina maar één keer aan; wij nemen dat mee in al je variaties. Hier pas je alleen aan wat in deze variatie anders moet zijn.'
-      }
+      hint={'Onze copywriter schreef ' + (variationCount > 1 ? 'je variaties' : 'je variatie') + ' op basis van je brief en je goedgekeurde script. Klopt ' + (variationCount > 1 ? 'het' : 'het') + '? Ga dan verder. Moet er iets anders, vertel ons dan wat, wij passen het voor je aan.'}
       backHref={`/brief/${id}/script`}
       backLabel="Terug naar je script"
     >
-      {variationCount > 1 && (
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 18 }}>
-          {Array.from({ length: variationCount }).map((_, i) => {
-            const vt = variations[i] !== undefined ? variations[i] : scriptText;
-            const customized = (vt || '').trim() !== scriptText.trim();
-            const isActive = i === activeVarIdx;
-            return (
-              <button
-                key={i}
-                type="button"
-                onClick={() => setActiveVarIdx(i)}
-                style={{
-                  border: '1.5px solid ' + (isActive ? '#E6C858' : '#C9C5B9'),
-                  background: isActive ? '#FBF0C8' : '#FFFFFF',
-                  borderRadius: 999, padding: '6px 13px', fontSize: 12, fontWeight: isActive ? 700 : 500,
-                  color: '#1D1D1D', cursor: 'pointer',
-                }}
-              >
-                Variatie {i + 1}{customized ? ' ✓' : ''}
-              </button>
-            );
-          })}
-        </div>
-      )}
-
-      {(() => {
-        const info = parseVariationInfo(brief)[activeVarIdx];
-        const label = variationInfoLabel(info);
-        if (!label) return null;
+      {Array.from({ length: variationCount }).map((_, i) => {
+        const text = stored[i] !== undefined && String(stored[i]).trim() ? stored[i] : scriptText;
+        const label = variationInfoLabel(infos[i]);
         return (
-          <div style={{ marginBottom: 14, background: '#FBF9EC', border: '1px solid #EAE3C4', borderRadius: 10, padding: '10px 14px' }}>
-            <div style={{ fontSize: 10.5, fontWeight: 700, letterSpacing: '.06em', textTransform: 'uppercase', color: '#6E5410' }}>Waar deze variatie over gaat</div>
-            <div style={{ fontSize: 13.5, color: '#1D1D1D', marginTop: 3, lineHeight: 1.5 }}>{label}</div>
+          <div key={i} style={{ marginBottom: 16 }}>
+            <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '.06em', textTransform: 'uppercase', color: '#6B675D', marginBottom: 6 }}>
+              {variationCount > 1 ? 'Variatie ' + (i + 1) : 'Variatie'}{label ? ' · ' + label : ''}
+            </div>
+            <div style={boxStyle}>{text}</div>
           </div>
         );
-      })()}
+      })}
 
-      {(() => {
-        const idx = activeVarIdx;
-        const varText = variations[idx] !== undefined ? variations[idx] : scriptText;
-        const varTrimmed = (varText || '').trim();
-        const varSeconds = estimateSeconds(syllableCountOf(varTrimmed));
-        const varUnchanged = varTrimmed === scriptText.trim();
-        const tokens = diffWords(scriptText, varText);
-
-        return (
-          <div>
-            <textarea
-              style={{ minHeight: 130 }}
-              value={varText}
-              onFocus={() => { varFocusedMap.current[idx] = true; }}
-              onBlur={() => { varFocusedMap.current[idx] = false; }}
-              onChange={(e) => onVarChange(idx, e.target.value)}
-            />
-            <div style={{ marginTop: 8, display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: savedFlash[idx] ? '#1D7A46' : '#6B675D' }}>
-              {savedFlash[idx] ? <>✓ Opgeslagen</> : <>Wordt automatisch opgeslagen terwijl je typt</>}
-            </div>
-            <div style={{ marginTop: 14 }}>
-              <label className="field-label">Wat is er veranderd?</label>
-              {varUnchanged ? (
-                <div className="hint">
-                  Nog geen wijzigingen, pas de tekst hierboven aan op het punt waar deze variatie moet verschillen van je hoofdscript.
-                </div>
-              ) : (
-                <div style={{ background: '#FBF9EC', border: '1px solid #EAE3C4', borderRadius: 10, padding: '12px 14px', fontSize: 13.5, lineHeight: 1.65, color: '#1D1D1D' }}>
-                  <DiffPreview tokens={tokens} />
-                </div>
+      <div style={{ marginTop: 20, paddingTop: 22, borderTop: '1px solid #EAE7DE' }}>
+        {waitingForTfa ? (
+          <div style={{ background: '#F6F4EC', border: '1px solid #E3DFD2', borderRadius: 12, padding: '14px 16px', fontSize: 13.5, color: '#1D1D1D', lineHeight: 1.6 }}>
+            <strong>Bedankt, we hebben je opmerking ontvangen.</strong> TFA past de variaties aan en laat het je weten zodra ze klaarstaan.
+          </div>
+        ) : (
+          <>
+            <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
+              <button type="button" className="btn-primary" style={{ flex: 'none', minWidth: 240, whiteSpace: 'nowrap', padding: '14px 26px' }} onClick={() => { setNavigating(true); router.push(returnToOverview ? `/brief/${id}/overview` : `/brief/${id}/voice`); }}>
+                {returnToOverview ? 'Akkoord, terug naar overzicht' : 'Akkoord, verder naar de stem'}
+              </button>
+              {!noFitOpen && (
+                <button type="button" className="ghost-btn" style={{ width: 'auto', flex: 'none', padding: '14px 24px', fontSize: 14, fontWeight: 700 }} onClick={() => setNoFitOpen(true)}>
+                  Dit moet anders
+                </button>
               )}
             </div>
-            <div style={{ marginTop: 10 }}>
-              <LengthMeter seconds={varSeconds} target={target} />
-            </div>
-            {!varUnchanged && (
-              <div style={{ marginTop: 16, paddingTop: 16, borderTop: '1px solid #EAE7DE', display: 'flex', justifyContent: 'flex-end' }}>
-                <button
-                  type="button"
-                  className="ghost-btn"
-                  onClick={() => resetVar(idx, scriptText)}
-                  style={{ width: 'auto', flex: 'none', border: '1.5px solid #B06156', color: '#B06156' }}
-                >
-                  ↺ Terugzetten naar je hoofdscript
-                </button>
+            {noFitOpen && (
+              <div style={{ marginTop: 16, background: '#F6F4EC', border: '1px solid #E3DFD2', borderRadius: 12, padding: '14px 16px' }}>
+                {variationCount > 1 && (
+                  <div style={{ marginBottom: 10 }}>
+                    <label htmlFor="var-which" style={{ display: 'block', fontSize: 13, fontWeight: 700, color: '#1D1D1D', marginBottom: 6 }}>Waar gaat het over?</label>
+                    <select id="var-which" value={noFitWhich} onChange={(e) => setNoFitWhich(e.target.value)} style={{ border: '1px solid #D4CFC0', borderRadius: 8, padding: '8px 10px', fontSize: 14, background: '#fff' }}>
+                      <option value="all">Alle variaties</option>
+                      {Array.from({ length: variationCount }).map((_, i) => <option key={i} value={String(i)}>Variatie {i + 1}</option>)}
+                    </select>
+                  </div>
+                )}
+                <label htmlFor="var-change" style={{ display: 'block', fontSize: 13, fontWeight: 700, color: '#1D1D1D', marginBottom: 8 }}>Wat moet er anders?</label>
+                <textarea id="var-change" style={{ minHeight: 100 }} maxLength={800} value={noFitText} onChange={(e) => setNoFitText(e.target.value)} placeholder="Bijvoorbeeld: de tweede variatie mag korter en wat luchtiger." />
+                {noFitError && <div style={{ fontSize: 12.5, color: '#C2513F', marginTop: 6 }}>{noFitError}</div>}
+                <div style={{ display: 'flex', gap: 10, marginTop: 12, flexWrap: 'wrap' }}>
+                  <button type="button" className="btn-primary" style={{ flex: 'none', width: 'auto', padding: '12px 22px' }} onClick={sendNoFit} disabled={noFitBusy}>{noFitBusy ? 'Versturen…' : 'Verstuur naar TFA'}</button>
+                  <button type="button" className="ghost-btn" style={{ width: 'auto', flex: 'none', padding: '12px 20px' }} onClick={() => { setNoFitOpen(false); setNoFitError(''); }}>Annuleren</button>
+                </div>
               </div>
             )}
-          </div>
-        );
-      })()}
-
-      <div style={{ marginTop: 20, paddingTop: 22, borderTop: '1px solid #EAE7DE', display: 'flex', justifyContent: 'flex-end' }}>
-        <button type="button" className="btn-primary" style={{ minWidth: 320, flex: 'none', whiteSpace: 'nowrap', padding: '14px 26px' }} onClick={continueToVoice}>
-          {returnToOverview ? 'Terug naar overzicht' : 'Doorgaan naar de stem'}
-        </button>
+          </>
+        )}
       </div>
     </StepShell>
   );

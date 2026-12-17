@@ -14,10 +14,11 @@ export function scriptIndicator(brief) {
   if (!brief || !brief.submittedAt) return { tone: 'neutral', icon: 'dash', label: 'Brief open', title: 'De klant heeft de brief nog niet verstuurd', rank: 0 };
   const check = scriptCheckState(brief);
   if (check === 'pending') return { tone: 'attention', icon: 'alert', label: 'Controleren', title: 'De klant paste het script aan: nog controleren', rank: 6 };
-  if (check === 'nofit') return { tone: 'attention', icon: 'alert', label: 'Past niet', title: 'De klant zegt dat geen van de voorstellen past', rank: 5 };
+  if (check === 'nofit') return { tone: 'attention', icon: 'alert', label: 'Aanpassing gevraagd', title: 'De klant vroeg om een aanpassing van het script', rank: 5 };
   if (check === 'counter' && brief.productionStatus === 'approved') return { tone: 'attention', icon: 'alert', label: 'Beslissen', title: 'De klant keurde de review goed, maar ons tegenvoorstel voor het script staat nog open', rank: 7 };
   if (check === 'counter') return { tone: 'neutral', icon: 'clock', label: 'Wacht op klant', title: 'Tegenvoorstel verstuurd, wacht op de klant', rank: 3 };
   if (brief.finalizedAt) return { tone: 'ok', icon: 'check', label: 'Akkoord', title: 'Script goedgekeurd door de klant', rank: 1 };
+  if (brief.scriptsReleasedAt && brief.scriptLockedAt) return { tone: 'ok', icon: 'check', label: 'Vastgezet', title: 'TFA zette het script vast namens de klant', rank: 1 };
   if (brief.scriptsReleasedAt) return { tone: 'neutral', icon: 'clock', label: 'Klant kiest', title: 'De voorstellen staan bij de klant', rank: 2 };
   return { tone: 'attention', icon: 'alert', label: 'Nakijken', title: 'De voorstellen wachten op jouw controle en vrijgave', rank: 4 };
 }
@@ -38,6 +39,15 @@ export function productionIndicator(brief) {
 // left. Wording for waiting states always starts with "Wacht op klant:".
 // `key` names the step, `tab` is the brief tab where it is handled, and rank
 // sorts the briefs that need TFA first.
+// Round of the script conversation: 1 = the first proposals, 2 = after one
+// change request, and so on. From round 3 the team steers via Berichten.
+export function scriptRoundOf(brief) {
+  try {
+    const list = JSON.parse((brief && brief.eventLog) || '[]');
+    return 1 + (Array.isArray(list) ? list.filter((e) => e && e.type === 'no_fit').length : 0);
+  } catch (e) { return 1; }
+}
+
 export function nextStepOf(brief) {
   if (brief && brief.deliveredAt) return { who: 'done', key: 'delivered', tab: 'uitlevering', label: 'Geleverd', rank: 0 };
   if (!brief || !brief.submittedAt) return { who: 'client', key: 'waiting_brief', tab: 'overzicht', label: 'Wacht op klant: brief', rank: 1 };
@@ -45,12 +55,13 @@ export function nextStepOf(brief) {
   if (staffUnreadMessages(brief).length) return { who: 'us', key: 'reply_client', tab: 'berichten', label: 'Bericht van klant beantwoorden', rank: 10 };
   const check = scriptCheckState(brief);
   if (check === 'pending') return { who: 'us', key: 'check_script', tab: 'script', label: 'Script controleren', rank: 7 };
-  if (check === 'nofit') return { who: 'us', key: 'new_script', tab: 'script', label: 'Nieuw script maken', rank: 6 };
+  if (check === 'nofit') return { who: 'us', key: 'new_script', tab: 'script', label: (scriptRoundOf(brief) >= 3 ? 'Nieuwe versie maken · ronde ' + scriptRoundOf(brief) : 'Nieuwe versie maken'), rank: 6 };
   // The client approved the production while our counter proposal for the script is still open:
   // the approval must not be hidden behind "waiting for the client". We have to decide.
   if (check === 'counter' && brief.productionStatus === 'approved') return { who: 'us', key: 'counter_vs_approved', tab: 'script', label: 'Review goedgekeurd, tegenvoorstel nog open', rank: 9 };
   if (check === 'counter') return { who: 'client', key: 'waiting_counter', tab: 'script', label: 'Wacht op klant: tegenvoorstel', rank: 2 };
   if (!brief.finalizedAt) {
+    if (brief.scriptsReleasedAt && brief.scriptLockedAt) return { who: 'client', key: 'waiting_voice', tab: 'script', label: 'Wacht op klant: stem en muziek', rank: 2 };
     return brief.scriptsReleasedAt
       ? { who: 'client', key: 'waiting_script', tab: 'script', label: 'Wacht op klant: scriptkeuze', rank: 2 }
       : { who: 'us', key: 'review_scripts', tab: 'script', label: 'Scripts nakijken', rank: 5 };
