@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server';
-import { getBrief, addBriefMessage, markMessagesRead, logBriefEvent } from '../../../../../lib/db';
+import { waitUntil } from '@vercel/functions';
+import { autoCounterDraft } from '../../../../../lib/counterDraft';
+import { getBrief, addBriefMessage, markMessagesRead, logBriefEvent, markClientResponded } from '../../../../../lib/db';
 import { buildMessage, messagesOf, MESSAGE_TOPICS } from '../../../../../lib/messages';
 import { notifyClientMessage } from '../../../../../lib/slack';
 import { rateLimit, clientIp, tooManyRequests } from '../../../../../lib/rateLimit';
@@ -32,6 +34,9 @@ export async function POST(request, { params }) {
 
   const updated = await addBriefMessage(params.id, message);
   if (!updated) return NextResponse.json({ error: 'not_found' }, { status: 404 });
+  await markClientResponded(params.id);
+  // A message about the script: have the AI draft ready as well.
+  if (message.topic === 'script') waitUntil(autoCounterDraft(params.id));
   // Writing back means the client has seen everything up to now.
   await markMessagesRead(params.id, 'client');
   await logBriefEvent(params.id, { actor: 'klant', type: 'message_received', text: 'Klant stuurde een bericht (' + MESSAGE_TOPICS[topic] + ')', detail: message.text });

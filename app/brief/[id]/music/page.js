@@ -44,7 +44,7 @@ export default function MusicPage({ params }) {
     (async () => {
       try {
         const [tracksRes, categoriesRes] = await Promise.all([
-          fetch('/api/library/tracks'),
+          fetch('/api/library/tracks', { cache: 'no-store' }),
           fetch('/api/library/categories'),
         ]);
         const tracksData = tracksRes.ok ? await tracksRes.json() : [];

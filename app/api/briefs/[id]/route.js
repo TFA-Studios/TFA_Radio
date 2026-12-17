@@ -3,7 +3,7 @@ import { rateLimit, clientIp, tooManyRequests } from '../../../../lib/rateLimit'
 import { toPublicBrief } from '../../../../lib/publicBrief';
 import { captureProof } from '../../../../lib/proofCapture';
 import { waitUntil } from '@vercel/functions';
-import { getBrief, updateBrief, saveScriptDrafts, saveScriptAudit, listAgencies, logBriefEvent, setScriptJob } from '../../../../lib/db';
+import { getBrief, updateBrief, saveScriptDrafts, saveScriptAudit, listAgencies, logBriefEvent, setScriptJob, markClientResponded } from '../../../../lib/db';
 import { scriptChangesOf, parseVariationScripts } from '../../../../components/flowData';
 import { sendBriefReceivedEmail, sendConfirmationEmail } from '../../../../lib/email';
 import { notifyNewBrief, notifyClientConfirmed, notifyScriptCheck } from '../../../../lib/slack';
@@ -40,6 +40,8 @@ export async function PATCH(request, { params }) {
 
   let brief = await updateBrief(params.id, body || {});
   if (!brief) return NextResponse.json({ error: 'not_found' }, { status: 404 });
+  // The client approved the script: the next move is TFA's.
+  if (body && body.scriptApproved === true && before && !before.scriptApproved) await markClientResponded(params.id);
 
   let appUrl;
   try {

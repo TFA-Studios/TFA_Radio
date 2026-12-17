@@ -16,7 +16,7 @@ export default async function LibraryPage() {
       <DashboardSidebar active="library" />
 
       <main style={{ flex: 1, padding: '32px 36px', minWidth: 0 }} className="tfa-dash-main">
-        <PageHeader title="Bibliotheek">De muziek en stemmen waaruit klanten kiezen. Wat je hier toevoegt of aanpast, zien klanten meteen in hun formulier.</PageHeader>
+        <PageHeader title="Bibliotheek">De muziek en stemmen waaruit klanten kiezen. Wat je hier toevoegt of aanpast, zien klanten meteen in hun formulier. Klopt iets niet? <a href="/dashboard/library/check" style={{ color: '#6E5410', fontWeight: 600 }}>Stemmen controleren</a></PageHeader>
         <LibraryClient tracks={tracks} voices={voices} playlists={playlists} defaultTags={DEFAULT_VOICE_TAGS} />
       </main>
 

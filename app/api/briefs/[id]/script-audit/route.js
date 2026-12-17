@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import { toPublicBrief } from '../../../../../lib/publicBrief';
-import { getBrief, saveEdit, saveScriptAudit, addInternalNote, logBriefEvent } from '../../../../../lib/db';
+import { waitUntil } from '@vercel/functions';
+import { autoCounterDraft } from '../../../../../lib/counterDraft';
+import { getBrief, saveEdit, saveScriptAudit, addInternalNote, logBriefEvent, markClientResponded } from '../../../../../lib/db';
 import { syncVariationsPatch } from '../../../../../lib/scriptSync';
 import { describeScript } from '../../../../../lib/eventLog';
 import { parseVariationScripts } from '../../../../../components/flowData';
@@ -40,6 +42,8 @@ export async function POST(request, { params }) {
   } else {
     return NextResponse.json({ error: 'invalid_action' }, { status: 400 });
   }
+  await markClientResponded(params.id);
+  if (body.action === 'reply') waitUntil(autoCounterDraft(params.id));
   let dashboardUrl;
   try { dashboardUrl = new URL(request.url).origin + '/dashboard'; } catch (e) {}
   try { await notifyAuditReply(current, body.action === 'accept', message, dashboardUrl); } catch (err) { console.error('[script-audit] slack failed:', err && err.message); }

@@ -25,7 +25,6 @@ export default function ScriptVariationsPage({ params }) {
   const [navigating, setNavigating] = useState(false);
   const [noFitOpen, setNoFitOpen] = useState(false);
   const [noFitText, setNoFitText] = useState('');
-  const [noFitWhich, setNoFitWhich] = useState('all');
   const [noFitBusy, setNoFitBusy] = useState(false);
   const [noFitError, setNoFitError] = useState('');
 
@@ -58,7 +57,6 @@ export default function ScriptVariationsPage({ params }) {
     setNoFitError('');
     try {
       const body = { message: msg };
-      if (noFitWhich !== 'all') { body.scope = 'variation'; body.variation = parseInt(noFitWhich, 10); }
       const res = await fetch(`/api/briefs/${id}/no-fit`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       if (!res.ok) throw new Error('failed');
       const data = await res.json().catch(() => null);
@@ -150,17 +148,8 @@ export default function ScriptVariationsPage({ params }) {
             </div>
             {noFitOpen && (
               <div style={{ marginTop: 16, background: '#F6F4EC', border: '1px solid #E3DFD2', borderRadius: 12, padding: '14px 16px' }}>
-                {variationCount > 1 && (
-                  <div style={{ marginBottom: 10 }}>
-                    <label htmlFor="var-which" style={{ display: 'block', fontSize: 13, fontWeight: 700, color: '#1D1D1D', marginBottom: 6 }}>Waar gaat het over?</label>
-                    <select id="var-which" value={noFitWhich} onChange={(e) => setNoFitWhich(e.target.value)} style={{ border: '1px solid #D4CFC0', borderRadius: 8, padding: '8px 10px', fontSize: 14, background: '#fff' }}>
-                      <option value="all">Alle variaties</option>
-                      {Array.from({ length: variationCount }).map((_, i) => <option key={i} value={String(i)}>Variatie {i + 1}</option>)}
-                    </select>
-                  </div>
-                )}
                 <label htmlFor="var-change" style={{ display: 'block', fontSize: 13, fontWeight: 700, color: '#1D1D1D', marginBottom: 8 }}>Wat moet er anders?</label>
-                <textarea id="var-change" style={{ minHeight: 100 }} maxLength={800} value={noFitText} onChange={(e) => setNoFitText(e.target.value)} placeholder="Bijvoorbeeld: de tweede variatie mag korter en wat luchtiger." />
+                <textarea id="var-change" style={{ minHeight: 100 }} maxLength={800} value={noFitText} onChange={(e) => setNoFitText(e.target.value)} placeholder={variationCount > 1 ? 'Bijvoorbeeld: bij variatie 1 vind ik de opening te commercieel, en bij variatie 2 mag het korter en luchtiger.' : 'Bijvoorbeeld: de opening mag luchtiger en het geheel iets korter.'} />
                 {noFitError && <div style={{ fontSize: 12.5, color: '#C2513F', marginTop: 6 }}>{noFitError}</div>}
                 <div style={{ display: 'flex', gap: 10, marginTop: 12, flexWrap: 'wrap' }}>
                   <button type="button" className="btn-primary" style={{ flex: 'none', width: 'auto', padding: '12px 22px' }} onClick={sendNoFit} disabled={noFitBusy}>{noFitBusy ? 'Versturen…' : 'Verstuur naar TFA'}</button>

@@ -30,6 +30,7 @@ import { variationsRequired } from '../lib/variationsGate.js';
 import VariationsCard from './VariationsCard';
 import SuggestionCard from './SuggestionCard';
 import { clientScriptFeedback } from '../lib/scriptAssist.js';
+import { counterDraftOf } from '../lib/counterDraftState.js';
 
 const RANGES = [
   { key: 'all', label: 'Alles' },
@@ -517,10 +518,10 @@ function ScriptLockCard({ brief, drafts, onUpdated }) {
 }
 
 function ScriptDraftsPanel({ brief, onUpdated, cardStyle, onMessage }) {
-  let drafts = [];
+  let allDrafts = [];
   try {
     const parsed = brief.scriptHistory ? JSON.parse(brief.scriptHistory) : [];
-    if (Array.isArray(parsed)) drafts = parsed;
+    if (Array.isArray(parsed)) allDrafts = parsed;
   } catch (e) {}
   const released = !!brief.scriptsReleasedAt;
   const varCount = brief.needsVariations ? variationsCountOf(brief) : 0;
@@ -531,6 +532,25 @@ function ScriptDraftsPanel({ brief, onUpdated, cardStyle, onMessage }) {
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [active, setActive] = useState(0);
+  // Once the client chose a proposal (picked one, approved it, or TFA locked
+  // it) the team only works with that one; the others fold away.
+  const [showOthers, setShowOthers] = useState(false);
+  const clientChoseId = (() => {
+    if (!released || allDrafts.length < 2) return '';
+    let events = [];
+    try { events = JSON.parse(brief.eventLog || '[]'); } catch (e) { events = []; }
+    if (!Array.isArray(events)) events = [];
+    const lastOf = (type) => { for (let k = events.length - 1; k >= 0; k--) if (events[k] && events[k].type === type) return k; return -1; };
+    const chose = brief.scriptApproved || brief.scriptLockedAt || lastOf('script_chosen') > lastOf('released');
+    if (!chose) return '';
+    const hit = allDrafts.find((h) => h.createdAt && h.createdAt === brief.scriptGeneratedAt);
+    return hit ? hit.id : '';
+  })();
+  const drafts = clientChoseId && !showOthers ? allDrafts.filter((h) => h.id === clientChoseId) : allDrafts;
+  // The AI draft that is started by itself when the client's feedback arrives.
+  const autoDraftRaw = counterDraftOf(brief);
+  const autoDraft = autoDraftRaw && autoDraftRaw.current && brief.scriptAuditStatus === 'nofit' ? autoDraftRaw : null;
+  const autoDraftRunning = !!(autoDraft && autoDraft.status === 'running');
   // Per-proposal "opmerking voor opnieuw schrijven" and the one for a new extra proposal.
   const [comments, setComments] = useState({});
   const [addComment, setAddComment] = useState('');
@@ -548,6 +568,12 @@ function ScriptDraftsPanel({ brief, onUpdated, cardStyle, onMessage }) {
   // brief. Leaving this screen or clicking elsewhere never interrupts it.
   const job = jobState(brief.scriptJob);
   const running = job.status === 'running';
+  useEffect(() => {
+    if (!autoDraftRunning) return undefined;
+    let cancelled = false;
+    const timer = setInterval(() => { fetch(`/api/dashboard/briefs/${brief.id}/scripts`).then((r) => (r.ok ? r.json() : null)).then((data) => { if (data && !cancelled) onUpdated(data); }).catch(() => {}); }, 4000);
+    return () => { cancelled = true; clearInterval(timer); };
+  }, [brief.id, autoDraftRunning]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     let cancelled = false;
     const sync = () => fetch(`/api/dashboard/briefs/${brief.id}/scripts`).then((r) => (r.ok ? r.json() : null)).then((data) => { if (data && !cancelled) onUpdated(data); }).catch(() => {});
@@ -659,6 +685,22 @@ function ScriptDraftsPanel({ brief, onUpdated, cardStyle, onMessage }) {
   }
   // Rewrite / remove ONE proposal. The comment goes into the AI prompt
   // on top of the standing prompt (see lib/scriptgen.js).
+  // The AI draft becomes a new proposal: take the proposals back, then add the text as TFA's own proposal.
+  async function useDraftAsProposal() {
+    if (!autoDraft || autoDraft.status !== 'ready') return;
+    if (typeof window !== 'undefined' && !window.confirm('De voorstellen terugnemen en dit concept als nieuw voorstel toevoegen? De klant ziet de wachtpagina totdat je opnieuw vrijgeeft.')) return;
+    setBusy('usedraft'); setError('');
+    try {
+      const r1 = await fetch(`/api/dashboard/briefs/${brief.id}/script-reopen`, { method: 'POST' });
+      const d1 = await r1.json().catch(() => ({}));
+      if (!r1.ok) { setError(d1.message || 'Voorstellen terugnemen is niet gelukt.'); return; }
+      const r2 = await fetch(`/api/dashboard/briefs/${brief.id}/scripts`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'add_own', main: autoDraft.text, variations: [] }) });
+      const d2 = await r2.json().catch(() => ({}));
+      if (!r2.ok) { setError(d2.message || 'Het voorstel toevoegen is niet gelukt.'); onUpdated(d1); return; }
+      onUpdated(d2);
+    } catch (e) { setError('Geen verbinding. Probeer het opnieuw.'); }
+    finally { setBusy(''); }
+  }
   async function proposalAction(action, d) {
     const out = await call('POST', { action, versionId: d.id, comment: comments[d.id] || '' }, action + '-' + d.id);
     if (!out) return;
@@ -696,8 +738,22 @@ function ScriptDraftsPanel({ brief, onUpdated, cardStyle, onMessage }) {
   const btnSecondary = { border: '1px solid #D2CFC8', background: '#fff', borderRadius: 8, padding: '10px 16px', fontSize: 13, fontWeight: 600, cursor: 'pointer', color: '#1D1D1D', lineHeight: 1.2 };
   const btnDanger = { ...btnSecondary, color: '#C2513F', borderColor: '#E3B8AF' };
 
+  // While the writer works, the whole panel is dimmed and locked with a clear
+  // message, so nobody keeps clicking or wonders whether anything is happening.
+  const writing = running || (typeof busy === 'string' && /^(rewrite|add|combine|regen|new|variations)/.test(busy));
+  const writingLabel = running ? (job.kind === 'variations' ? 'De variaties worden geschreven' : job.kind === 'regenerate' || job.kind === 'initial' ? 'De scriptvoorstellen worden geschreven' : job.kind === 'combine' ? 'Er wordt een gecombineerd voorstel geschreven' : 'Er wordt een voorstel geschreven') : 'Het voorstel wordt gestart';
   return (
-    <div style={{ ...cardStyle, border: '1px solid #ECE9DF', boxShadow: 'none', borderRadius: 12, padding: '20px 22px', background: '#FFFFFF' }}>
+    <div style={{ ...cardStyle, border: '1px solid #ECE9DF', boxShadow: 'none', borderRadius: 12, padding: '20px 22px', background: '#FFFFFF', position: 'relative' }} aria-busy={writing ? 'true' : undefined}>
+      {writing && (
+        <div role="status" aria-live="polite" data-writing-overlay="1" style={{ position: 'absolute', inset: 0, zIndex: 20, background: 'rgba(255,255,255,.82)', borderRadius: 12, cursor: 'progress' }}>
+          <style>{'@keyframes tfa-write-spin { to { transform: rotate(360deg); } }'}</style>
+          <div style={{ position: 'sticky', top: '32vh', margin: '0 auto', width: 'min(420px, 90%)', background: '#FFFFFF', border: '1px solid #E6DDA8', borderRadius: 14, boxShadow: '0 10px 40px rgba(29,29,29,.18)', padding: '22px 24px', textAlign: 'center' }}>
+            <div style={{ width: 34, height: 34, margin: '0 auto 12px', borderRadius: '50%', border: '3px solid #F0E6B8', borderTopColor: '#C9A227', animation: 'tfa-write-spin .8s linear infinite' }} />
+            <div style={{ fontSize: 15, fontWeight: 700, color: '#1D1D1D' }}>{writingLabel}</div>
+            <div style={{ fontSize: 13, color: '#5C5850', marginTop: 6, lineHeight: 1.5 }}>Even geduld, dit duurt een halve tot een hele minuut. Het resultaat verschijnt hier vanzelf en de pagina is zolang vergrendeld.</div>
+          </div>
+        </div>
+      )}
       <ModalSectionTitle>Scriptvoorstellen {released ? '· vrijgegeven' : '· nakijken'}</ModalSectionTitle>
       {released ? (
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
@@ -744,6 +800,23 @@ function ScriptDraftsPanel({ brief, onUpdated, cardStyle, onMessage }) {
           <div style={{ fontSize: 12, color: '#5C5850', marginTop: 6, lineHeight: 1.5 }}>
             Pas het voorstel aan met deze feedback: neem de voorstellen terug, werk ze bij (de AI kan helpen via &ldquo;Nieuw voorstel schrijven&rdquo;) en geef ze opnieuw vrij. {scriptRoundOf(brief) >= 3 ? 'Dit is al de ' + scriptRoundOf(brief) + 'e ronde: bespreek het eventueel in Berichten.' : 'Gaat het over een detail, dan kan het ook via Berichten.'}
           </div>
+          {autoDraft && (
+            <div style={{ marginTop: 10, background: '#FFFFFF', border: '1px solid #E3B8AF', borderRadius: 10, padding: '10px 12px' }} data-auto-draft={autoDraft.status}>
+              <div style={{ fontSize: 12.5, fontWeight: 700, color: '#1D1D1D' }}>
+                {autoDraft.status === 'running' ? 'De AI schrijft alvast een concept…' : autoDraft.status === 'ready' ? 'Concept van de AI, op basis van de feedback' : 'Het concept kon niet worden geschreven'}
+              </div>
+              {autoDraft.status === 'ready' && (
+                <>
+                  <div style={{ fontSize: 13.5, lineHeight: 1.6, whiteSpace: 'pre-wrap', margin: '6px 0 8px' }}>{autoDraft.text}</div>
+                  <button type="button" disabled={!!busy} onClick={useDraftAsProposal} style={{ ...btnSecondary, background: '#1D1D1D', color: '#fff', borderColor: '#1D1D1D' }}>
+                    {busy === 'usedraft' ? 'Bezig…' : 'Gebruik als nieuw voorstel'}
+                  </button>
+                  <span style={{ fontSize: 11.5, color: '#6B675D', marginLeft: 10 }}>Neemt de voorstellen terug en zet dit erbij. Jij leest het na voor je vrijgeeft.</span>
+                </>
+              )}
+              {autoDraft.status === 'failed' && <div style={{ fontSize: 12, color: '#8A2E1E', marginTop: 4 }}>{autoDraft.message || 'Gebruik "Nieuw voorstel schrijven" hieronder.'}</div>}
+            </div>
+          )}
           <div style={{ marginTop: 8, display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
             <button type="button" onClick={() => onMessage && onMessage('script')} style={{ border: 0, background: 'transparent', padding: 0, fontSize: 12.5, fontWeight: 600, color: '#383209', textDecoration: 'underline', cursor: 'pointer' }}>Bericht aan klant</button>
             <button
@@ -771,7 +844,7 @@ function ScriptDraftsPanel({ brief, onUpdated, cardStyle, onMessage }) {
       {released && vReq && brief.variationsAfterChoice === '1' && (
         <VariationsCard brief={brief} running={running} busyMake={busy === 'variations'} makeNow={(comment) => call('POST', { action: 'variations', comment }, 'variations')} onUpdated={onUpdated} Gauge={GaugeBox} />
       )}
-      {released && <ScriptLockCard brief={brief} drafts={drafts} onUpdated={onUpdated} />}
+      {released && <ScriptLockCard brief={brief} drafts={allDrafts} onUpdated={onUpdated} />}
 
       {drafts.length === 0 && !released && (
         <div style={{ marginBottom: 12 }}>
@@ -799,12 +872,6 @@ function ScriptDraftsPanel({ brief, onUpdated, cardStyle, onMessage }) {
           >
             {busy === 'provide' ? 'Bezig…' : 'Script toevoegen'}
           </button>
-        </div>
-      )}
-      {running && (
-        <div style={{ marginBottom: 12, background: '#FFFFFF', border: '1px solid #ECE9DF', borderRadius: 10, padding: '10px 12px', fontSize: 12.5, color: '#383209', lineHeight: 1.5 }}>
-          <b>{job.kind === 'variations' ? 'De variaties worden geschreven' : job.kind === 'regenerate' || job.kind === 'initial' ? 'De scriptvoorstellen worden geschreven' : job.kind === 'combine' ? 'Er wordt een gecombineerd voorstel geschreven' : 'Er wordt een voorstel geschreven'}</b>
-          {' '}op de achtergrond; dit kan tot een minuut duren. Je kunt gewoon verder werken of een andere brief openen: het verschijnt hier vanzelf.
         </div>
       )}
       {job.status === 'failed' && (
@@ -859,6 +926,14 @@ function ScriptDraftsPanel({ brief, onUpdated, cardStyle, onMessage }) {
         </div>
       )}
 
+      {clientChoseId && (
+        <div style={{ marginBottom: 10 }}>
+          <button type="button" onClick={() => { setShowOthers((v) => !v); setActive(0); }} style={{ border: 'none', background: 'transparent', padding: 0, color: '#6B675D', fontSize: 12.5, fontWeight: 600, textDecoration: 'underline', cursor: 'pointer' }} data-others-toggle="1">
+            {showOthers ? 'Verberg de andere voorstellen' : 'Toon de andere voorstellen (' + (allDrafts.length - 1) + ')'}
+          </button>
+        </div>
+      )}
+
       {drafts.length > 0 && (() => {
         const i = Math.min(active, drafts.length - 1);
         const d = drafts[i];
@@ -869,7 +944,7 @@ function ScriptDraftsPanel({ brief, onUpdated, cardStyle, onMessage }) {
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
               <button type="button" aria-label="Vorig voorstel" disabled={i === 0} onClick={() => setActive(i - 1)} style={arrowStyle(i === 0)}>‹</button>
               <div style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                <span style={{ fontSize: 15, fontWeight: 700 }}>Voorstel {i + 1} van {drafts.length}</span>
+                <span style={{ fontSize: 15, fontWeight: 700 }}>{clientChoseId ? 'Voorstel ' + (allDrafts.findIndex((x) => x.id === d.id) + 1) + (d.id === clientChoseId ? ' · gekozen door de klant' : '') : 'Voorstel ' + (i + 1) + ' van ' + drafts.length}</span>
                 {sourceNote && <span style={{ fontSize: 12, color: '#6B675D' }}>{sourceNote}</span>}
                 {rec && <span style={{ background: '#E6C858', color: '#383209', borderRadius: 999, padding: '3px 10px', fontSize: 12, fontWeight: 600 }}>✓ Onze aanbeveling</span>}
                 {!released && (
@@ -1430,6 +1505,24 @@ function ScriptAuditPanel({ brief, cardStyle, onUpdated, onMessage }) {
   const [assistExtra, setAssistExtra] = useState('');
   const [assistBusy, setAssistBusy] = useState(false);
   const [assistNote, setAssistNote] = useState(null);
+  // The AI draft that was started by itself when the client's feedback arrived.
+  const autoDraft = counterDraftOf(brief);
+  const autoReady = !!(autoDraft && autoDraft.current && autoDraft.status === 'ready');
+  const autoRunning = !!(autoDraft && autoDraft.current && autoDraft.status === 'running');
+  useEffect(() => {
+    if (!autoRunning) return undefined;
+    let cancelled = false;
+    const timer = setInterval(() => { fetch(`/api/dashboard/briefs/${brief.id}/scripts`).then((r) => (r.ok ? r.json() : null)).then((data) => { if (data && !cancelled) onUpdated(data); }).catch(() => {}); }, 4000);
+    return () => { cancelled = true; clearInterval(timer); };
+  }, [brief.id, autoRunning]); // eslint-disable-line react-hooks/exhaustive-deps
+  // When the draft is ready and nobody has typed in the counter box yet, put it there.
+  useEffect(() => {
+    if (autoReady && counter === startText) {
+      setCounter(autoDraft.text);
+      setShowCounter(true);
+      setAssistNote({ ok: true, text: 'Dit concept schreef de AI automatisch toen de klant reageerde. Lees het na en pas het aan: er gaat niets naar de klant tot je zelf op Verstuur klikt.' });
+    }
+  }, [autoReady, autoDraft && autoDraft.at]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setNote(''); setCounter(startText); setShowCounter(false); setConfirmApprove(false); setConfirmWithdraw(false); setError(''); setAssistNote(null); setAssistExtra(''); }, [brief.id, brief.scriptAuditStatus]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // A script the client confirmed without changing it, but about which they wrote to us, still needs a decision from us.
@@ -1982,7 +2075,7 @@ export default function DashboardClient({ briefs, readOnly = false }) {
   useEffect(() => {
     if (!selected || (modalTab !== 'productie' && modalTab !== 'creatief') || mediaPool) return;
     let cancelled = false;
-    Promise.all([fetch('/api/library/voices'), fetch('/api/library/tracks')])
+    Promise.all([fetch('/api/library/voices', { cache: 'no-store' }), fetch('/api/library/tracks', { cache: 'no-store' })])
       .then(async ([v, t]) => {
         const [voices, tracks] = await Promise.all([v.json(), t.json()]);
         if (!cancelled) setMediaPool({ voices: Array.isArray(voices) ? voices : [], tracks: Array.isArray(tracks) ? tracks : [] });

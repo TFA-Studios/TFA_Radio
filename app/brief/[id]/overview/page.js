@@ -58,7 +58,7 @@ export default function OverviewPage({ params }) {
   // steps do.
   useEffect(() => {
     let cancelled = false;
-    Promise.all([fetch('/api/library/voices'), fetch('/api/library/tracks')])
+    Promise.all([fetch('/api/library/voices', { cache: 'no-store' }), fetch('/api/library/tracks', { cache: 'no-store' })])
       .then(async ([vRes, tRes]) => {
         const [v, t] = await Promise.all([vRes.json(), tRes.json()]);
         if (!cancelled) {

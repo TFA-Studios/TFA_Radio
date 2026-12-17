@@ -44,7 +44,7 @@ export default function VoicePage({ params }) {
     let cancelled = false;
     (async () => {
       try {
-        const res = await fetch('/api/library/voices');
+        const res = await fetch('/api/library/voices', { cache: 'no-store' });
         const data = res.ok ? await res.json() : [];
         if (!cancelled) setVoicePool(Array.isArray(data) ? data : []);
       } catch (e) {

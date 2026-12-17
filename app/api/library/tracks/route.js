@@ -13,5 +13,5 @@ export async function GET() {
   const [tracks, playlists] = await Promise.all([listTracks(), listPlaylists()]);
   // Tracks in a hidden playlist (e.g. out of season) stay out of the client picker.
   const hiddenPlaylists = new Set(playlists.filter((p) => p.hidden).map((p) => p.name));
-  return Response.json(tracks.filter((t) => !t.hidden && !hiddenPlaylists.has(t.category)));
+  return Response.json(tracks.filter((t) => !t.hidden && !hiddenPlaylists.has(t.category)), { headers: { 'Cache-Control': 'no-store, max-age=0' } });
 }

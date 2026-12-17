@@ -1,12 +1,14 @@
 import { NextResponse } from 'next/server';
 import { requireStaffApi, getViewer } from '../../../../../../lib/access';
-import { getBrief, logBriefEvent } from '../../../../../../lib/db';
-import { generateScript, aiEnabled } from '../../../../../../lib/scriptgen';
-import { clientScriptFeedback, buildAssistComment } from '../../../../../../lib/scriptAssist';
+import { getBrief, saveStaffFields, logBriefEvent } from '../../../../../../lib/db';
+import { writeCounterDraft } from '../../../../../../lib/counterDraft';
+import { feedbackKeyOf } from '../../../../../../lib/counterDraftState.js';
 
 // Staff only. Writes a DRAFT of the script that takes the client's feedback into
 // account, so a producer can read it, change it and send it as a counter proposal.
-// Nothing is saved on the brief and nothing is sent to the client here.
+// (The same draft is also written automatically when the client's feedback
+// arrives, see lib/counterDraft.js; this route is for a fresh one with a hint.)
+// Nothing is sent to the client here.
 //
 // POST { extra? } -> { text, usedFeedback } or an error message in Dutch.
 export const dynamic = 'force-dynamic';
@@ -18,25 +20,11 @@ export async function POST(request, { params }) {
   const body = (await request.json().catch(() => ({}))) || {};
   const brief = await getBrief(params.id);
   if (!brief) return NextResponse.json({ error: 'not_found' }, { status: 404 });
-  if (!aiEnabled) return NextResponse.json({ error: 'ai_off', message: 'De AI is niet ingesteld, dus er kan geen concept geschreven worden.' }, { status: 503 });
-
-  const items = clientScriptFeedback(brief);
   const extra = typeof body.extra === 'string' ? body.extra.trim() : '';
-  if (!items.length && !extra) {
-    return NextResponse.json({ error: 'no_feedback', message: 'Er is nog geen feedback van de klant in SpotFlow. Voeg die toe in het tabblad Berichten, of schrijf zelf een aanwijzing.' }, { status: 400 });
-  }
-
-  const mainNow = brief.editedScript !== null && brief.editedScript !== undefined && brief.editedScript !== '' ? brief.editedScript : brief.generatedScript || '';
-  if (!String(mainNow).trim()) return NextResponse.json({ error: 'no_script', message: 'Er is nog geen script om aan te passen.' }, { status: 400 });
-
-  const sources = [];
-  if (brief.generatedScript && brief.generatedScript.trim() && brief.generatedScript.trim() !== String(mainNow).trim()) {
-    sources.push({ label: 'Wat wij de klant eerder stuurden', main: brief.generatedScript });
-  }
-  const r = await generateScript(brief, { comment: buildAssistComment(items, extra), current: mainNow, sources, timeoutMs: 90000 });
-  if (!r || r.source === 'error' || r.source === 'none' || !r.main || !String(r.main).trim()) {
-    return NextResponse.json({ error: 'failed', message: (r && r.error) || 'Het is niet gelukt om een concept te schrijven. Probeer het nog eens.' }, { status: 502 });
-  }
+  const r = await writeCounterDraft(brief, extra);
+  if (!r.ok) return NextResponse.json({ error: r.error, message: r.message }, { status: r.status || 502 });
+  // Keep the newest draft with the brief so it is there the next time it is opened.
+  await saveStaffFields(params.id, { counterDraft: JSON.stringify({ status: 'ready', key: feedbackKeyOf(brief), text: r.text, at: new Date().toISOString() }) });
   await logBriefEvent(params.id, { actor: 'tfa', type: 'script_assist', text: 'Concept geschreven met AI op basis van klantfeedback', who: (await getViewer()).email || '' });
-  return NextResponse.json({ text: String(r.main).trim(), usedFeedback: items.length });
+  return NextResponse.json({ text: r.text, usedFeedback: r.usedFeedback });
 }

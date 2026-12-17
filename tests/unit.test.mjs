@@ -901,3 +901,21 @@ test('variations after the client chose: phases, status line and what the client
   const out = toPublicBrief({ ...base, scriptApproved: true, scriptHistory: withVars, variationsReleasedAt: '2026-12-03', generatedVarScript: 'A', variationScripts: JSON.stringify(['A', 'B']) });
   assert.equal(JSON.parse(out.variationScripts).length, 2);
 });
+
+import { counterDraftOf as _cdOf, feedbackKeyOf as _fkOf } from '../lib/counterDraftState.js';
+test('counter draft: current only while the feedback and script are unchanged', () => {
+  const brief = { generatedScript: 'Hoofdtekst.', editedScript: null, scriptAuditReply: 'Korter graag', scriptAuditStatus: 'nofit', messages: '[]' };
+  assert.equal(_cdOf(brief), null);
+  const key = _fkOf(brief);
+  const withDraft = { ...brief, counterDraft: JSON.stringify({ status: 'ready', text: 'Kort.', key, at: '2026-12-18T10:00:00Z' }) };
+  const d = _cdOf(withDraft);
+  assert.equal(d.status, 'ready');
+  assert.equal(d.text, 'Kort.');
+  assert.equal(d.current, true);
+  // newer feedback makes the draft stale
+  assert.equal(_cdOf({ ...withDraft, scriptAuditReply: 'Toch iets anders' }).current, false);
+  // so does a change to the main script
+  assert.equal(_cdOf({ ...withDraft, editedScript: 'Nieuwe tekst.' }).current, false);
+  // broken JSON is ignored
+  assert.equal(_cdOf({ ...brief, counterDraft: '{nope' }), null);
+});

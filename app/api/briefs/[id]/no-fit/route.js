@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import { toPublicBrief } from '../../../../../lib/publicBrief';
-import { getBrief, saveScriptAudit, addInternalNote, logBriefEvent } from '../../../../../lib/db';
+import { waitUntil } from '@vercel/functions';
+import { autoCounterDraft } from '../../../../../lib/counterDraft';
+import { getBrief, saveScriptAudit, addInternalNote, logBriefEvent, markClientResponded } from '../../../../../lib/db';
 import { notifyNoFit } from '../../../../../lib/slack';
 
 export const dynamic = 'force-dynamic';
@@ -28,6 +30,9 @@ export async function POST(request, { params }) {
   const message = about && raw ? about + ': ' + raw : raw;
   const now = new Date().toISOString();
   await saveScriptAudit(params.id, { scriptAuditStatus: 'nofit', scriptAuditReply: message, scriptAuditedAt: now });
+  await markClientResponded(params.id);
+  // Start the AI draft now, so it is already waiting when TFA opens the brief.
+  waitUntil(autoCounterDraft(params.id));
   await addInternalNote(params.id, { author: 'Klant', text: 'De klant wil iets anders aan het script.' + (message ? ' Toelichting: ' + message : '') }).catch(() => {});
   await logBriefEvent(params.id, { actor: 'klant', type: 'no_fit', text: 'Klant vroeg om een aanpassing van het script', detail: message });
   const brief = await getBrief(params.id);

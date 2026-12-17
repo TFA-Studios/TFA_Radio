@@ -13,9 +13,12 @@ import ClientMessages from '../../../../components/ClientMessages';
 // The Berichten card is not offered in the first two script rounds, so a client
 // is not nudged out of the quick Akkoord / Dit moet anders flow. It shows from
 // the third round, as soon as TFA writes first, once the script is approved or
-// locked, and for everything after that. A thread that already exists always shows.
+// locked (but not while TFA is still making the variations), and for everything after that. A thread that already exists always shows.
 function messagesAllowed(brief) {
   if (!brief) return false;
+  // While TFA writes or checks the variations the client has nothing to discuss yet:
+  // the card comes back together with the variations.
+  if (['make', 'review'].includes(brief.variationsPhase)) return false;
   if (brief.staffMessaged) return true;
   if ((brief.scriptChangeRounds || 0) >= 2) return true;
   if (brief.scriptApproved || brief.scriptLockedAt || brief.finalizedAt) return true;
@@ -673,7 +676,7 @@ function Shell({ companyName, firstName, children, agencyName, brief }) {
         {children}
         {/* The conversation with TFA, on every state of this page, so a client
             always has somewhere to ask or answer inside SpotFlow. */}
-        {brief && brief.id && <ClientMessages briefId={brief.id} allow={messagesAllowed(brief)} />}
+        {brief && brief.id && <ClientMessages briefId={brief.id} allow={messagesAllowed(brief)} hidden={['make', 'review'].includes(brief.variationsPhase)} />}
         {/* Shown unconditionally, on every state of this page (busy, in
             review, approved) — not just once in the Voorwaarden the client
             agreed to before submitting — so the included-rounds expectation

@@ -15,7 +15,7 @@ function when(iso) {
   }
 }
 
-export default function ClientMessages({ briefId, allow = true }) {
+export default function ClientMessages({ briefId, allow = true, hidden = false }) {
   const [messages, setMessages] = useState(null);
   const [seenAt, setSeenAt] = useState(null);
   const [text, setText] = useState('');
@@ -89,6 +89,8 @@ export default function ClientMessages({ briefId, allow = true }) {
   const unreadCount = list.filter(isNew).length;
 
   // Hidden in the first script rounds (see the review page) unless a thread already exists.
+  // Hidden outright (not even an existing thread) while the client waits for the variations.
+  if (hidden) return null;
   if (!allow && (messages === null || messages.length === 0)) return null;
   return (
     <div
