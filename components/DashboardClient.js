@@ -9,6 +9,7 @@ import {
   parseVariationInfo, variationInfoLabelFull, safeWebsiteUrl, impressionsShort, audienceLabel, describeGenderSplit, scriptChangesOf, scriptCheckState,
 } from './flowData';
 import AutoTextarea from './AutoTextarea';
+import { UI, PILL, PILL_ON, BTN_PRIMARY, BTN_PRIMARY_SMALL, BTN_SECONDARY, BTN_SMALL, INPUT, TEXTAREA, SECTION_TITLE, SUB_LABEL, HELP_TEXT, LINK, SECTION_DIVIDER, disabledOf } from './ui';
 import MailComposer from './MailComposer';
 import BriefingPanel, { ToneCard } from './BriefingPanel';
 import { EmailStatusPanel } from './ProofPanels';
@@ -55,7 +56,7 @@ function fmtDay(iso) {
 function trackText(t) {
   return t ? (t.title || 'Onbekende track') + (t.artist ? ' (' + t.artist + ')' : '') : '';
 }
-const copyBtn = { border: '1px solid #C9C5B9', background: '#FFFFFF', borderRadius: 6, padding: '2px 8px', fontSize: 11.5, fontWeight: 600, cursor: 'pointer', color: '#1D1D1D', flex: 'none' };
+const copyBtn = BTN_SMALL;
 const briefMenuItem = { display: 'block', width: '100%', textAlign: 'left', border: 0, background: 'none', borderRadius: 6, padding: '8px 10px', fontSize: 13, cursor: 'pointer', color: '#1D1D1D' };
 
 // Producer-editable workflow status. Persisted server-side via
@@ -256,7 +257,7 @@ function CopyButton({ text }) {
       onClick={async () => {
         try { await navigator.clipboard.writeText(text); setDone(true); setTimeout(() => setDone(false), 1500); } catch (e) {}
       }}
-      style={{ flex: 'none', border: '1px solid #D8D4C8', background: '#fff', borderRadius: 8, padding: '4px 10px', fontSize: 11.5, fontWeight: 600, cursor: 'pointer', color: '#383209' }}
+      style={{ ...BTN_SMALL, minWidth: 84 }}
     >
       {done ? '✓ Gekopieerd' : 'Kopieer'}
     </button>
@@ -285,22 +286,23 @@ function HistoryPanel({ brief, cardStyle }) {
   return (
     <div style={cardStyle}>
       <ModalSectionTitle>Historie</ModalSectionTitle>
-      <div style={{ fontSize: 12, color: '#5C5850', lineHeight: 1.5, marginBottom: 12 }}>
+      <div style={{ ...HELP_TEXT, marginBottom: 12 }}>
         Wat er met deze brief is gebeurd: wat de klant koos en aanpaste, en wat wij deden. Alleen zichtbaar voor TFA.
       </div>
-      <div role="group" aria-label="Filter" style={{ display: 'flex', gap: 6, marginBottom: 10, flexWrap: 'wrap' }}>
-        {[['all', 'Alles'], ['tfa', 'Van ons'], ['klant', 'Van de klant']].map(([k, l]) => (
-          <button key={k} type="button" aria-pressed={filter === k} onClick={() => setFilter(k)}
-            style={{ border: '1px solid ' + (filter === k ? '#1D1D1D' : '#ECE9DF'), background: filter === k ? '#1D1D1D' : '#FFFFFF', color: filter === k ? '#FFFFFF' : '#4A473F', borderRadius: 999, padding: '4px 12px', fontSize: 12.5, cursor: 'pointer' }}>
-            {l}
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', marginBottom: 8 }}>
+        <div role="group" aria-label="Filter" style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+          {[['all', 'Alles'], ['tfa', 'Van ons'], ['klant', 'Van de klant']].map(([k, l]) => (
+            <button key={k} type="button" aria-pressed={filter === k} onClick={() => setFilter(k)} style={filter === k ? PILL_ON : PILL}>
+              {l}
+            </button>
+          ))}
+        </div>
+        {events.some((e) => e.detail) && (
+          <button type="button" onClick={() => setOpenAll((o) => !o)} style={BTN_SMALL}>
+            {openAll ? 'Alle teksten inklappen' : 'Alle teksten uitklappen'}
           </button>
-        ))}
+        )}
       </div>
-      {events.some((e) => e.detail) && (
-        <button type="button" onClick={() => setOpenAll((o) => !o)} style={{ marginBottom: 8, border: '1px solid #D8D4C8', background: '#fff', borderRadius: 8, padding: '6px 12px', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>
-          {openAll ? 'Alle teksten inklappen' : 'Alle teksten uitklappen'}
-        </button>
-      )}
       {events.length === 0 && <div style={{ fontSize: 13, color: '#6B675D' }}>Nog niets vastgelegd. Alles vanaf nu komt hier te staan.</div>}
       <div style={{ display: 'flex', flexDirection: 'column' }}>
         {shown.map((e) => {
@@ -460,8 +462,8 @@ function ScriptLockCard({ brief, drafts, onUpdated }) {
     } catch (e) { setError('Geen verbinding. Probeer het opnieuw.'); }
     setBusy('');
   }
-  const btn = { border: '1px solid #D8D4C8', background: '#fff', borderRadius: 8, padding: '8px 14px', fontSize: 13, fontWeight: 600, cursor: 'pointer', color: '#1D1D1D' };
-  const field = { width: '100%', boxSizing: 'border-box', border: '1px solid #D4CFC0', borderRadius: 8, padding: '9px 11px', fontSize: 13.5, lineHeight: 1.55, fontFamily: 'inherit', resize: 'vertical' };
+  const btn = BTN_SECONDARY;
+  const field = TEXTAREA;
 
   if (locked) {
     return (
@@ -494,7 +496,7 @@ function ScriptLockCard({ brief, drafts, onUpdated }) {
           {drafts.length > 1 && (
             <label style={{ display: 'block', fontSize: 12, color: '#5C5850', marginBottom: 8 }}>
               Welk voorstel?{' '}
-              <select value={versionId} onChange={(e) => onPick(e.target.value)} style={{ border: '1px solid #D4CFC0', borderRadius: 8, padding: '6px 8px', fontSize: 13, background: '#fff' }}>
+              <select value={versionId} onChange={(e) => onPick(e.target.value)} style={{ ...INPUT, width: 'auto' }}>
                 {drafts.map((d, i) => <option key={d.id} value={d.id}>Voorstel {i + 1}</option>)}
               </select>
             </label>
@@ -508,7 +510,7 @@ function ScriptLockCard({ brief, drafts, onUpdated }) {
           </label>
           {error && <div style={{ fontSize: 12.5, color: '#C2513F', marginBottom: 6 }}>{error}</div>}
           <div style={{ display: 'flex', gap: 8 }}>
-            <button type="button" disabled={!!busy || !text.trim()} onClick={lock} style={{ ...btn, background: '#1D1D1D', color: '#fff', borderColor: '#1D1D1D', opacity: !text.trim() ? 0.5 : 1 }}>{busy === 'lock' ? 'Bezig…' : 'Vastzetten'}</button>
+            <button type="button" disabled={!!busy || !text.trim()} onClick={lock} style={disabledOf(BTN_PRIMARY, !text.trim())}>{busy === 'lock' ? 'Bezig…' : 'Vastzetten'}</button>
             <button type="button" disabled={!!busy} onClick={() => setOpen(false)} style={btn}>Annuleren</button>
           </div>
         </div>
@@ -735,8 +737,8 @@ function ScriptDraftsPanel({ brief, onUpdated, cardStyle, onMessage }) {
   const arrowStyle = (off) => ({ flex: 'none', width: 30, height: 30, borderRadius: 8, border: '1px solid #D8D4C8', background: '#fff', fontSize: 18, lineHeight: 1, cursor: off ? 'default' : 'pointer', opacity: off ? 0.35 : 1 });
   const taStyle = { width: '100%', minHeight: 90, fontSize: 14.5, lineHeight: 1.65, padding: '11px 13px', border: '1px solid #DAD6C8', borderRadius: 8, fontFamily: 'inherit', boxSizing: 'border-box', resize: 'vertical' };
   const readBox = { ...SCRIPT_BOX, maxWidth: 'none' };
-  const btnSecondary = { border: '1px solid #D2CFC8', background: '#fff', borderRadius: 8, padding: '10px 16px', fontSize: 13, fontWeight: 600, cursor: 'pointer', color: '#1D1D1D', lineHeight: 1.2 };
-  const btnDanger = { ...btnSecondary, color: '#C2513F', borderColor: '#E3B8AF' };
+  const btnSecondary = BTN_SECONDARY;
+  const btnDanger = { ...BTN_SECONDARY, color: '#C2513F', borderColor: '#E3B8AF' };
 
   // While the writer works, the whole panel is dimmed and locked with a clear
   // message, so nobody keeps clicking or wonders whether anything is happening.
@@ -776,7 +778,7 @@ function ScriptDraftsPanel({ brief, onUpdated, cardStyle, onMessage }) {
                 } catch (e) { setError('Geen verbinding. Probeer het opnieuw.'); }
                 setBusy('');
               }}
-              style={{ border: '1px solid #D8D4C8', background: '#fff', borderRadius: 8, padding: '8px 14px', fontSize: 13, fontWeight: 500, cursor: 'pointer', color: '#1D1D1D' }}
+              style={BTN_SECONDARY}
             >
               {busy === 'reopen' ? 'Bezig…' : 'Scripts aanpassen of toevoegen'}
             </button>
@@ -808,7 +810,7 @@ function ScriptDraftsPanel({ brief, onUpdated, cardStyle, onMessage }) {
               {autoDraft.status === 'ready' && (
                 <>
                   <div style={{ fontSize: 13.5, lineHeight: 1.6, whiteSpace: 'pre-wrap', margin: '6px 0 8px' }}>{autoDraft.text}</div>
-                  <button type="button" disabled={!!busy} onClick={useDraftAsProposal} style={{ ...btnSecondary, background: '#1D1D1D', color: '#fff', borderColor: '#1D1D1D' }}>
+                  <button type="button" disabled={!!busy} onClick={useDraftAsProposal} style={BTN_PRIMARY}>
                     {busy === 'usedraft' ? 'Bezig…' : 'Gebruik als nieuw voorstel'}
                   </button>
                   <span style={{ fontSize: 11.5, color: '#6B675D', marginLeft: 10 }}>Neemt de voorstellen terug en zet dit erbij. Jij leest het na voor je vrijgeeft.</span>
@@ -818,7 +820,7 @@ function ScriptDraftsPanel({ brief, onUpdated, cardStyle, onMessage }) {
             </div>
           )}
           <div style={{ marginTop: 8, display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
-            <button type="button" onClick={() => onMessage && onMessage('script')} style={{ border: 0, background: 'transparent', padding: 0, fontSize: 12.5, fontWeight: 600, color: '#383209', textDecoration: 'underline', cursor: 'pointer' }}>Bericht aan klant</button>
+            <button type="button" onClick={() => onMessage && onMessage('script')} style={LINK}>Bericht aan klant</button>
             <button
               type="button"
               disabled={!!busy}
@@ -833,7 +835,7 @@ function ScriptDraftsPanel({ brief, onUpdated, cardStyle, onMessage }) {
                 } catch (e) { setError('Geen verbinding. Probeer het opnieuw.'); }
                 setBusy('');
               }}
-              style={{ border: '1px solid #D8D4C8', background: '#fff', borderRadius: 8, padding: '7px 12px', fontSize: 12.5, fontWeight: 600, cursor: 'pointer' }}
+              style={BTN_SECONDARY}
             >
               {busy === 'reopen' ? 'Bezig…' : 'Voorstellen terugnemen en aanpassen'}
             </button>
@@ -868,7 +870,7 @@ function ScriptDraftsPanel({ brief, onUpdated, cardStyle, onMessage }) {
             type="button"
             disabled={!!busy || !ownScript.trim()}
             onClick={() => call('POST', { action: 'provide', main: ownScript, variations: ownVariations }, 'provide')}
-            style={{ marginTop: 8, border: '1px solid #D8D4C8', background: '#fff', borderRadius: 8, padding: '8px 14px', fontSize: 12.5, fontWeight: 600, cursor: 'pointer', opacity: !ownScript.trim() ? 0.6 : 1 }}
+            style={{ ...disabledOf(BTN_SECONDARY, !ownScript.trim() || !!busy), marginTop: 8 }}
           >
             {busy === 'provide' ? 'Bezig…' : 'Script toevoegen'}
           </button>
@@ -877,7 +879,7 @@ function ScriptDraftsPanel({ brief, onUpdated, cardStyle, onMessage }) {
       {job.status === 'failed' && (
         <div style={{ marginBottom: 12, background: '#FBF3F1', border: '1px solid #E3B8AF', borderRadius: 10, padding: '10px 12px', fontSize: 12.5, color: '#8A2E1E', lineHeight: 1.5 }}>
           {job.message || 'Genereren is niet gelukt.'}{' '}
-          <button type="button" onClick={() => call('POST', { action: 'clear_job' }, 'clear')} style={{ border: 'none', background: 'transparent', color: '#8A2E1E', fontWeight: 600, textDecoration: 'underline', cursor: 'pointer', padding: 0, fontSize: 12.5 }}>Sluiten</button>
+          <button type="button" onClick={() => call('POST', { action: 'clear_job' }, 'clear')} style={{ ...LINK, color: '#8A2E1E' }}>Sluiten</button>
         </div>
       )}
       {drafts.length === 0 && !running && job.status !== 'failed' && (
@@ -919,7 +921,7 @@ function ScriptDraftsPanel({ brief, onUpdated, cardStyle, onMessage }) {
                   Voorstel {di + 1}
                 </label>
                 <span style={{ flex: 1, minWidth: 0, fontSize: 12.5, color: '#5C5850', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{(d.main || '').slice(0, 90)}</span>
-                <button type="button" onClick={() => setActive(di)} style={{ flex: 'none', border: 'none', background: 'transparent', color: '#383209', fontSize: 12.5, fontWeight: 600, textDecoration: 'underline', cursor: 'pointer', padding: 0 }}>Bekijk</button>
+                <button type="button" onClick={() => setActive(di)} style={{ ...LINK, flex: 'none' }}>Bekijk</button>
               </div>
             ))}
           </div>
@@ -928,7 +930,7 @@ function ScriptDraftsPanel({ brief, onUpdated, cardStyle, onMessage }) {
 
       {clientChoseId && (
         <div style={{ marginBottom: 10 }}>
-          <button type="button" onClick={() => { setShowOthers((v) => !v); setActive(0); }} style={{ border: 'none', background: 'transparent', padding: 0, color: '#6B675D', fontSize: 12.5, fontWeight: 600, textDecoration: 'underline', cursor: 'pointer' }} data-others-toggle="1">
+          <button type="button" onClick={() => { setShowOthers((v) => !v); setActive(0); }} style={{ ...LINK, color: '#6B675D' }} data-others-toggle="1">
             {showOthers ? 'Verberg de andere voorstellen' : 'Toon de andere voorstellen (' + (allDrafts.length - 1) + ')'}
           </button>
         </div>
@@ -1036,7 +1038,7 @@ function ScriptDraftsPanel({ brief, onUpdated, cardStyle, onMessage }) {
                         <button
                           type="button"
                           onClick={() => setComments((cur) => ({ ...cur, [d.id]: clientScriptFeedback(brief).map((it) => it.text).join(' / ').slice(0, 1000) }))}
-                          style={{ border: 0, background: 'transparent', padding: '0 0 6px', fontSize: 12.5, fontWeight: 600, color: '#383209', textDecoration: 'underline', cursor: 'pointer' }}
+                          style={{ ...LINK, paddingBottom: 6 }}
                         >
                           Feedback van de klant invullen als opmerking
                         </button>
@@ -1049,7 +1051,7 @@ function ScriptDraftsPanel({ brief, onUpdated, cardStyle, onMessage }) {
                         placeholder="Opmerking, bijv. 'minder commercieel, meer humor' of 'begin met de actie'"
                         onChange={(e) => setComments((cur) => ({ ...cur, [d.id]: e.target.value }))}
                       />
-                      <button type="button" disabled={!!busy || running} onClick={async () => { await proposalAction('rewrite', d); setReplaceOpen(null); }} className="btn-primary" style={{ marginTop: 10, padding: '10px 18px', flex: 'none' }}>
+                      <button type="button" disabled={!!busy || running} onClick={async () => { await proposalAction('rewrite', d); setReplaceOpen(null); }} style={disabledOf({ ...BTN_PRIMARY, marginTop: 10 }, !!busy || running)}>
                         {busy === 'rewrite-' + d.id ? 'Bezig met starten…' : 'Nieuw voorstel schrijven'}
                       </button>
                     </div>
@@ -1094,7 +1096,7 @@ function ScriptDraftsPanel({ brief, onUpdated, cardStyle, onMessage }) {
                 <div style={{ marginTop: 12 }}>
                   <div style={{ fontSize: 12.5, color: '#383209', marginBottom: 5, lineHeight: 1.5 }}>Wat verwacht je, of wat moet er anders? Dit gaat mee in de instructie aan de AI (optioneel).</div>
                   <AutoTextarea minHeight={60} style={taStyle} value={addComment} maxLength={1000} placeholder="Bijv. 'de opening van voorstel 2 met de afsluiting van voorstel 3' of 'speelser, met een knipoog'" onChange={(e) => setAddComment(e.target.value)} />
-                  <button type="button" disabled={!!busy || running || (newMode === 'combine' && combineIds.length < 2)} onClick={addNew} className="btn-primary" style={{ marginTop: 10, padding: '10px 18px', flex: 'none' }}>
+                  <button type="button" disabled={!!busy || running || (newMode === 'combine' && combineIds.length < 2)} onClick={addNew} style={disabledOf({ ...BTN_PRIMARY, marginTop: 10 }, !!busy || running || (newMode === 'combine' && combineIds.length < 2))}>
                     {busy === 'new' ? 'Bezig met starten…' : newMode === 'combine' ? 'Combineer tot nieuw voorstel' : 'Schrijf nieuw voorstel'}
                   </button>
                 </div>
@@ -1114,7 +1116,7 @@ function ScriptDraftsPanel({ brief, onUpdated, cardStyle, onMessage }) {
                       <AutoTextarea minHeight={64} style={taStyle} value={newOwnVars[vi] || ''} onChange={(e) => setNewOwnVars((cur) => { const n = cur.slice(); n[vi] = e.target.value; return n; })} />
                     </div>
                   ))}
-                  <button type="button" disabled={!!busy || running || !newOwn.trim()} onClick={addNew} className="btn-primary" style={{ marginTop: 10, padding: '10px 18px', flex: 'none' }}>
+                  <button type="button" disabled={!!busy || running || !newOwn.trim()} onClick={addNew} style={disabledOf({ ...BTN_PRIMARY, marginTop: 10 }, !!busy || running || !newOwn.trim())}>
                     {busy === 'new' ? 'Bezig…' : 'Voorstel toevoegen'}
                   </button>
                 </div>
@@ -1129,7 +1131,7 @@ function ScriptDraftsPanel({ brief, onUpdated, cardStyle, onMessage }) {
       {!released && (
         <>
           <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', paddingTop: 4 }}>
-            <button type="button" disabled={!!busy || running || sendCount === 0 || sendCount > MAX_SEND} onClick={release} className="btn-primary" style={{ padding: '11px 20px', flex: 'none' }}>
+            <button type="button" disabled={!!busy || running || sendCount === 0 || sendCount > MAX_SEND} onClick={release} style={disabledOf({ ...BTN_PRIMARY }, !!busy || running || sendCount === 0 || sendCount > MAX_SEND)}>
               {busy === 'release' ? 'Bezig…' : (wasReleasedBefore(brief) ? 'Opnieuw vrijgeven aan klant' : 'Vrijgeven aan klant') + (drafts.length ? ' (' + sendCount + ' van ' + drafts.length + ' voorstellen)' : '')}
             </button>
             <button type="button" disabled={!!busy || running} onClick={() => setRegenOpen(!regenOpen)} aria-expanded={regenOpen} style={{ ...btnSecondary, background: regenOpen ? '#F4F1E4' : '#fff' }}>
@@ -1150,8 +1152,7 @@ function ScriptDraftsPanel({ brief, onUpdated, cardStyle, onMessage }) {
                   const out = await call('POST', { action: 'regenerate', comment: regenComment }, 'regen');
                   if (out) { setRegenOpen(false); setRegenComment(''); }
                 }}
-                className="btn-primary"
-                style={{ marginTop: 10, padding: '10px 18px', flex: 'none' }}
+                style={disabledOf({ ...BTN_PRIMARY, marginTop: 10 }, !!busy || running)}
               >
                 {busy === 'regen' ? 'Bezig met starten…' : 'Schrijf 3 nieuwe voorstellen'}
               </button>
@@ -1184,7 +1185,7 @@ function emailWithBreaks(email) {
 // Change the MAIN voice of a brief (staff only), with an optional reason that
 // goes into the history. Pick a library voice from the list or type a new name;
 // a new name is remembered in the library (hidden from clients).
-function ChangeVoice({ brief, onUpdated }) {
+function ChangeVoice({ brief, onUpdated, fill }) {
   const [open, setOpen] = useState(false);
   const [known, setKnown] = useState([]);
   const [name, setName] = useState('');
@@ -1215,14 +1216,14 @@ function ChangeVoice({ brief, onUpdated }) {
   }
   if (!open) {
     return (
-      <button type="button" onClick={() => setOpen(true)} style={{ flex: 'none', border: '1px solid #D8D4C8', background: '#fff', borderRadius: 8, padding: '4px 10px', fontSize: 11.5, fontWeight: 600, cursor: 'pointer', color: '#383209' }}>
+      <button type="button" onClick={() => setOpen(true)} style={fill ? { ...BTN_SMALL, width: '100%' } : BTN_SMALL}>
         {current ? 'Wijzig stem' : 'Stem kiezen'}
       </button>
     );
   }
   return (
-    <div style={{ marginTop: 12, padding: '12px 14px', border: '1px solid #E4E0D2', borderRadius: 10, background: '#FBFAF5', maxWidth: 480 }}>
-      <div style={{ ...META_TEXT, fontWeight: 600, marginBottom: 8 }}>{current ? 'Stem wijzigen' : 'Stem kiezen'}</div>
+    <div style={{ gridColumn: '1 / -1', marginTop: 12, padding: '14px 16px', border: '1px solid #E4E0D2', borderRadius: 10, background: '#FBFAF5', maxWidth: 480 }}>
+      <div style={SUB_LABEL}>{current ? 'Stem wijzigen' : 'Stem kiezen'}</div>
       <input
         list={'cv-' + brief.id}
         value={name}
@@ -1230,7 +1231,7 @@ function ChangeVoice({ brief, onUpdated }) {
         placeholder="Kies of typ de nieuwe stem"
         aria-label="Nieuwe stem"
         maxLength={60}
-        style={{ width: '100%', boxSizing: 'border-box', border: '1px solid #D8D4C8', borderRadius: 8, padding: '8px 10px', fontSize: 13.5, background: '#fff' }}
+        style={INPUT}
       />
       <datalist id={'cv-' + brief.id}>{options.map((v) => <option key={v.id} value={v.name} />)}</datalist>
       <textarea
@@ -1240,15 +1241,15 @@ function ChangeVoice({ brief, onUpdated }) {
         aria-label="Reden voor de wijziging"
         maxLength={600}
         rows={2}
-        style={{ width: '100%', boxSizing: 'border-box', marginTop: 8, border: '1px solid #D8D4C8', borderRadius: 8, padding: '8px 10px', fontSize: 13, lineHeight: 1.5, background: '#fff', fontFamily: 'inherit', resize: 'vertical' }}
+        style={{ ...TEXTAREA, marginTop: 8 }}
       />
       <div style={{ ...META_TEXT, marginTop: 6 }}>Staat de naam er niet bij? Typ hem in, hij blijft daarna in de lijst staan. De klant krijgt hier geen bericht van (in zijn overzicht staat wel de nieuwe stem). De wijziging komt in de historie.</div>
       {err && <div role="alert" style={{ color: '#9A2B1F', fontSize: 12, marginTop: 6 }}>{err}</div>}
       <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
-        <button type="button" onClick={save} disabled={unchanged || busy} style={{ border: 0, background: '#1D1D1D', color: '#fff', borderRadius: 8, padding: '8px 14px', fontSize: 12.5, fontWeight: 600, cursor: unchanged || busy ? 'default' : 'pointer', opacity: unchanged || busy ? 0.5 : 1 }}>
+        <button type="button" onClick={save} disabled={unchanged || busy} style={disabledOf(BTN_PRIMARY, unchanged || busy)}>
           {busy ? 'Bezig…' : 'Stem opslaan'}
         </button>
-        <button type="button" onClick={() => { setOpen(false); setErr(''); }} disabled={busy} style={{ border: '1px solid #D8D4C8', background: '#fff', borderRadius: 8, padding: '8px 14px', fontSize: 12.5, fontWeight: 600, cursor: 'pointer', color: '#383209' }}>
+        <button type="button" onClick={() => { setOpen(false); setErr(''); }} disabled={busy} style={BTN_SECONDARY}>
           Annuleren
         </button>
       </div>
@@ -1295,36 +1296,50 @@ function ExtraVoices({ brief, poolVoices, poolTracks, PlayBtn, Progress, onUpdat
   const varN = brief.needsVariations ? variationsCountOf(brief) : 0;
   const partOptions = ['Hoofdspot'].concat(Array.from({ length: varN }).map((_, i) => 'Variatie ' + (i + 1))).concat(varN > 1 ? ['Alle variaties'] : []);
   const setField = (idx, patch) => save(list.map((x, i) => (i === idx ? { ...x, ...patch } : x)));
+  const addOff = busy || !draft.trim();
   return (
-    <div style={{ marginTop: 20, paddingTop: 20, borderTop: '1px solid #ECE9DF' }}>
-      <div style={{ ...META_TEXT, fontWeight: 600, marginBottom: 8 }}>Extra stemmen</div>
+    <div style={{ marginTop: UI.sectionGap }}>
+      <div style={SUB_LABEL}>Extra stemmen</div>
+      {list.length > 0 && (
+        <div className="tfa-prow tfa-prow-x tfa-xhead" aria-hidden="true">
+          <span />
+          <span style={HELP_TEXT}>Onderdeel</span>
+          <span style={HELP_TEXT}>Muziek</span>
+          <span /><span />
+        </div>
+      )}
       {list.map((v, idx) => {
         const match = poolVoices ? poolVoices.find((x) => x.id === v.id) : null;
         const pid = 'xv:' + (v.id || v.name);
         return (
-          <div key={pid} style={{ marginBottom: 8 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-              {match && match.audioUrl && <PlayBtn id={pid} url={match.audioUrl} />}
-              <span style={FIELD_VALUE}>{v.name}</span>
-              <CopyButton text={v.name} />
-              <button type="button" aria-label={'Verwijder ' + v.name} disabled={busy} onClick={() => save(list.filter((x) => x.name !== v.name))}
-                style={{ flex: 'none', border: 0, background: 'transparent', color: '#8A8678', fontSize: 18, lineHeight: 1, cursor: 'pointer', padding: '2px 6px' }}>×</button>
+          <div key={pid} className="tfa-prow tfa-prow-x" style={{ padding: '6px 0' }}>
+            <div className="tfa-pn">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
+                {match && match.audioUrl && <PlayBtn id={pid} url={match.audioUrl} />}
+                <span style={{ ...FIELD_VALUE, minWidth: 0, overflowWrap: 'anywhere' }}>{v.name}</span>
+              </div>
+              <div style={{ marginLeft: match && match.audioUrl ? 44 : 0, maxWidth: 360 }}><Progress id={pid} /></div>
             </div>
-            <div style={{ marginLeft: match && match.audioUrl ? 44 : 0, maxWidth: 360 }}><Progress id={pid} /></div>
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 6, marginLeft: match && match.audioUrl ? 44 : 0 }}>
-              <input list={'xp-' + brief.id} defaultValue={v.part || ''} key={'p' + pid + (v.part || '')} placeholder="Onderdeel (optioneel)" aria-label={'Onderdeel voor ' + v.name} maxLength={40} disabled={busy}
+            <div className="tfa-xin">
+              <span className="tfa-pl">Onderdeel</span>
+              <input list={'xp-' + brief.id} defaultValue={v.part || ''} key={'p' + pid + (v.part || '')} placeholder="Bijv. Variatie 1" aria-label={'Onderdeel voor ' + v.name} maxLength={40} disabled={busy}
                 onBlur={(e) => { const val = e.target.value.trim(); if (val !== (v.part || '')) setField(idx, { part: val }); }}
-                style={{ width: 160, border: '1px solid #E3DFD2', borderRadius: 7, padding: '5px 8px', fontSize: 12.5, background: '#fff' }} />
-              <input list={'xm-' + brief.id} defaultValue={v.music || ''} key={'m' + pid + (v.music || '')} placeholder="Muziek (optioneel)" aria-label={'Muziek voor ' + v.name} maxLength={80} disabled={busy}
-                onBlur={(e) => { const val = e.target.value.trim(); if (val !== (v.music || '')) setField(idx, { music: val }); }}
-                style={{ width: 200, border: '1px solid #E3DFD2', borderRadius: 7, padding: '5px 8px', fontSize: 12.5, background: '#fff' }} />
+                style={INPUT} />
             </div>
+            <div className="tfa-xin">
+              <span className="tfa-pl">Muziek</span>
+              <input list={'xm-' + brief.id} defaultValue={v.music || ''} key={'m' + pid + (v.music || '')} placeholder="Welke muziek" aria-label={'Muziek voor ' + v.name} maxLength={80} disabled={busy}
+                onBlur={(e) => { const val = e.target.value.trim(); if (val !== (v.music || '')) setField(idx, { music: val }); }}
+                style={INPUT} />
+            </div>
+            <CopyButton text={v.name} />
+            <button type="button" disabled={busy} onClick={() => save(list.filter((x) => x.name !== v.name))} style={disabledOf({ ...BTN_SMALL, width: '100%' }, busy)}>Verwijder</button>
           </div>
         );
       })}
       <datalist id={'xp-' + brief.id}>{partOptions.concat(['Anders']).map((o) => <option key={o} value={o} />)}</datalist>
       <datalist id={'xm-' + brief.id}>{(poolTracks || []).map((t) => <option key={t.id} value={t.title} />)}</datalist>
-      <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+      <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', marginTop: list.length ? 8 : 0 }}>
         <input
           list={'xv-' + brief.id}
           value={draft}
@@ -1333,15 +1348,14 @@ function ExtraVoices({ brief, poolVoices, poolTracks, PlayBtn, Progress, onUpdat
           placeholder="Kies of typ een naam"
           aria-label="Naam van extra stem"
           maxLength={60}
-          style={{ flex: '1 1 180px', minWidth: 0, maxWidth: 260, border: '1px solid #D8D4C8', borderRadius: 8, padding: '7px 10px', fontSize: 13.5, background: '#fff' }}
+          style={{ ...INPUT, flex: '1 1 200px', width: 'auto', minWidth: 0, maxWidth: 280 }}
         />
         <datalist id={'xv-' + brief.id}>{options.map((v) => <option key={v.id} value={v.name} />)}</datalist>
-        <button type="button" onClick={add} disabled={busy || !draft.trim()}
-          style={{ border: '1px solid #D8D4C8', background: '#fff', borderRadius: 8, padding: '7px 12px', fontSize: 12.5, fontWeight: 600, cursor: busy || !draft.trim() ? 'default' : 'pointer', opacity: busy || !draft.trim() ? 0.5 : 1, color: '#383209' }}>
-          Toevoegen
+        <button type="button" onClick={add} disabled={addOff} style={disabledOf(BTN_SECONDARY, addOff)}>
+          Stem toevoegen
         </button>
       </div>
-      <div style={{ ...META_TEXT, marginTop: 6 }}>Staat de naam er niet bij? Typ hem gewoon in, hij blijft daarna in de lijst staan. Per stem kun je het onderdeel (bijvoorbeeld Variatie 2) en de muziek erbij zetten; dat komt in de Afgerond-tabel en de leveringsmail.</div>
+      <div style={{ ...HELP_TEXT, marginTop: 8 }}>Een naam die er niet bij staat typ je gewoon in, hij blijft daarna in de lijst. Onderdeel en muziek komen in de Afgerond-tabel en de leveringsmail.</div>
       {err && <div role="alert" style={{ color: '#9A2B1F', fontSize: 12, marginTop: 6 }}>{err}</div>}
     </div>
   );
@@ -1409,7 +1423,7 @@ function ScriptTagsPanel({ brief, cardStyle, onUpdated }) {
             </div>
           ))}
           <div style={{ ...META_TEXT, marginTop: 10, fontSize: 11.5 }}>
-            Tags werken per stem anders: luister even na in ElevenLabs. <button type="button" onClick={clear} disabled={busy} style={{ border: 'none', background: 'none', padding: 0, color: '#383209', textDecoration: 'underline', cursor: 'pointer', fontSize: 11.5 }}>Verwijder deze versie</button>
+            Tags werken per stem anders: luister even na in ElevenLabs. <button type="button" onClick={clear} disabled={busy} style={{ ...LINK, fontSize: 12 }}>Verwijder deze versie</button>
           </div>
         </div>
       )}
@@ -1559,7 +1573,7 @@ function ScriptAuditPanel({ brief, cardStyle, onUpdated, onMessage }) {
     : status === 'counter'
       ? { t: 'Wacht op klant', tone: 'neutral', icon: 'clock' }
       : { t: 'Controleren', tone: 'attention', icon: 'alert' };
-  const btn = { border: '1px solid #D8D4C8', background: '#fff', borderRadius: 8, padding: '8px 14px', fontSize: 12.5, fontWeight: 600, cursor: 'pointer' };
+  const btn = BTN_SECONDARY;
   // Production already runs (review round sent, feedback, or approved): a new or different script
   // may mean the audio has to be recorded again.
   const productionRunning = ['awaiting_review', 'in_revision', 'approved'].includes(brief.productionStatus);
@@ -1619,13 +1633,13 @@ function ScriptAuditPanel({ brief, cardStyle, onUpdated, onMessage }) {
           </div>
           {!confirmWithdraw ? (
             <div style={{ marginTop: 10 }}>
-              <button type="button" disabled={!!busy} onClick={() => setConfirmWithdraw(true)} style={{ ...btn, background: '#1D1D1D', color: '#fff', border: '1px solid #1D1D1D' }}>Tegenvoorstel intrekken</button>
+              <button type="button" disabled={!!busy} onClick={() => setConfirmWithdraw(true)} style={BTN_PRIMARY}>Tegenvoorstel intrekken</button>
             </div>
           ) : (
             <div style={{ marginTop: 10, fontSize: 13, lineHeight: 1.5 }}>
               Het tegenvoorstel wordt gesloten en de versie van de klant blijft staan. De klant krijgt hier geen e-mail van. Ons tegenvoorstel blijft zichtbaar in de historie.
               <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
-                <button type="button" disabled={!!busy} onClick={() => act({ action: 'withdraw' }, 'withdraw')} style={{ ...btn, background: '#1D1D1D', color: '#fff', border: '1px solid #1D1D1D' }}>{busy === 'withdraw' ? 'Bezig…' : 'Ja, intrekken'}</button>
+                <button type="button" disabled={!!busy} onClick={() => act({ action: 'withdraw' }, 'withdraw')} style={BTN_PRIMARY}>{busy === 'withdraw' ? 'Bezig…' : 'Ja, intrekken'}</button>
                 <button type="button" disabled={!!busy} onClick={() => setConfirmWithdraw(false)} style={btn}>Annuleren</button>
               </div>
             </div>
@@ -1684,11 +1698,11 @@ function ScriptAuditPanel({ brief, cardStyle, onUpdated, onMessage }) {
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginTop: 10 }}>
             <button type="button" disabled={!!busy} onClick={() => setShowCounter((v) => !v)} style={btn}>Nieuw tegenvoorstel sturen (vervangt het vorige)</button>
             {!confirmApprove && (
-              <button type="button" disabled={!!busy} onClick={() => setConfirmApprove(true)} style={{ border: 0, background: 'transparent', fontSize: 12.5, fontWeight: 600, color: '#6B675D', textDecoration: 'underline', cursor: 'pointer', padding: '8px 4px' }}>
+              <button type="button" disabled={!!busy} onClick={() => setConfirmApprove(true)} style={{ ...LINK, color: '#6B675D', padding: '8px 4px' }}>
                 Toch akkoord met de versie van de klant
               </button>
             )}
-            <button type="button" onClick={() => onMessage && onMessage('script')} style={{ border: 0, background: 'transparent', padding: '8px 4px', fontSize: 12.5, fontWeight: 600, color: '#383209', textDecoration: 'underline', cursor: 'pointer' }}>
+            <button type="button" onClick={() => onMessage && onMessage('script')} style={{ ...LINK, padding: '8px 4px' }}>
               Bericht aan klant
             </button>
           </div>
@@ -1696,7 +1710,7 @@ function ScriptAuditPanel({ brief, cardStyle, onUpdated, onMessage }) {
             <div style={{ marginTop: 10, border: '1px solid #E3DFD2', background: '#FBF9F2', borderRadius: 8, padding: '10px 12px', fontSize: 13, lineHeight: 1.5 }}>
               Weet je het zeker? Het tegenvoorstel dat de klant nu heeft, vervalt en de versie van de klant wordt goedgekeurd.
               <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
-                <button type="button" disabled={!!busy} onClick={() => act({ action: 'approve', notify: true }, 'approve')} style={{ ...btn, background: '#1D1D1D', color: '#fff', border: '1px solid #1D1D1D' }}>{busy === 'approve' ? 'Bezig…' : 'Ja, akkoord en klant laten weten'}</button>
+                <button type="button" disabled={!!busy} onClick={() => act({ action: 'approve', notify: true }, 'approve')} style={BTN_PRIMARY}>{busy === 'approve' ? 'Bezig…' : 'Ja, akkoord en klant laten weten'}</button>
                 <button type="button" disabled={!!busy} onClick={() => act({ action: 'approve', notify: false }, 'approve-quiet')} style={btn}>{busy === 'approve-quiet' ? 'Bezig…' : 'Ja, akkoord (zonder mail)'}</button>
                 <button type="button" disabled={!!busy} onClick={() => setConfirmApprove(false)} style={btn}>Annuleren</button>
               </div>
@@ -1706,14 +1720,14 @@ function ScriptAuditPanel({ brief, cardStyle, onUpdated, onMessage }) {
       )}
       {status !== 'approved' && status !== 'counter' && (
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginTop: 18 }}>
-          <button type="button" disabled={!!busy} onClick={() => act({ action: 'approve', notify: true }, 'approve')} style={{ ...btn, background: '#1D1D1D', color: '#fff', border: '1px solid #1D1D1D' }}>
+          <button type="button" disabled={!!busy} onClick={() => act({ action: 'approve', notify: true }, 'approve')} style={BTN_PRIMARY}>
             {busy === 'approve' ? 'Bezig…' : 'Akkoord en klant laten weten'}
           </button>
           <button type="button" disabled={!!busy} onClick={() => act({ action: 'approve', notify: false }, 'approve-quiet')} style={btn}>
             {busy === 'approve-quiet' ? 'Bezig…' : 'Akkoord (zonder mail)'}
           </button>
           <button type="button" disabled={!!busy} onClick={() => setShowCounter((v) => !v)} style={btn}>Tegenvoorstel sturen</button>
-          <button type="button" onClick={() => onMessage && onMessage('script')} style={{ border: 0, background: 'transparent', padding: '8px 4px', fontSize: 12.5, fontWeight: 600, color: '#383209', textDecoration: 'underline', cursor: 'pointer' }}>
+          <button type="button" onClick={() => onMessage && onMessage('script')} style={{ ...LINK, padding: '8px 4px' }}>
             Bericht aan klant
           </button>
         </div>
@@ -1735,7 +1749,7 @@ function ScriptAuditPanel({ brief, cardStyle, onUpdated, onMessage }) {
               maxLength={200}
               placeholder="Extra aanwijzing voor de AI (optioneel), bijv. 'korter, tagline behouden'"
               aria-label="Extra aanwijzing voor de AI"
-              style={{ flex: '1 1 240px', minWidth: 0, border: '1px solid #D4CFC0', borderRadius: 8, padding: '8px 10px', fontSize: 12.5, fontFamily: 'inherit' }}
+              style={{ ...INPUT, flex: '1 1 240px', width: 'auto', minWidth: 0 }}
             />
             <button type="button" disabled={!!busy || assistBusy || (!feedbackItems.length && !assistExtra.trim())} onClick={draftFromFeedback} style={btn}>
               {assistBusy ? 'Bezig met schrijven…' : 'Concept schrijven uit feedback (AI)'}
@@ -1749,7 +1763,7 @@ function ScriptAuditPanel({ brief, cardStyle, onUpdated, onMessage }) {
               type="button"
               disabled={!!busy || (!note.trim() && !counter.trim())}
               onClick={() => act({ action: 'counter', note, counterText: counter.trim() === mainNow.trim() ? '' : counter }, 'counter')}
-              style={{ ...btn, background: '#E6C858', border: '1px solid #E6C858', color: '#1D1D1D' }}
+              style={BTN_PRIMARY}
             >
               {busy === 'counter' ? 'Bezig…' : 'Verstuur tegenvoorstel (e-mail naar klant)'}
             </button>
@@ -1774,7 +1788,7 @@ function ScriptAuditPanel({ brief, cardStyle, onUpdated, onMessage }) {
 }
 
 function ModalSectionTitle({ children }) {
-  return <div style={{ fontSize: 12, fontWeight: 500, color: '#6B675D', textTransform: 'uppercase', letterSpacing: '.06em', marginBottom: 14, display: 'flex', alignItems: 'center', gap: 8 }}>{children}</div>;
+  return <div style={SECTION_TITLE}>{children}</div>;
 }
 
 // One round's feedback list, in the dashboard's Productie & review tab.
@@ -1797,7 +1811,7 @@ function FeedbackStack({ feedback, onMail }) {
     <div style={{ marginTop: 6, paddingTop: 6, borderTop: '1px solid #F3F1EA' }}>
       <div style={{ fontSize: 11, color: '#6B675D', marginBottom: 3, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
         <span>{formatDateTime(latest.createdAt)} · nieuwste</span>
-        {onMail && <button type="button" onClick={() => onMail(latest.id)} title="Mail de klant, met deze feedback als citaat" style={{ border: '1px solid #D6D2C6', background: '#fff', borderRadius: 6, padding: '2px 9px', fontSize: 11.5, fontWeight: 600, color: '#383209', cursor: 'pointer', fontFamily: 'inherit' }}>Mail de klant hierover</button>}
+        {onMail && <button type="button" onClick={() => onMail(latest.id)} title="Mail de klant, met deze feedback als citaat" style={BTN_SMALL}>Mail de klant hierover</button>}
       </div>
       <div
         style={{
@@ -2929,14 +2943,16 @@ export default function DashboardClient({ briefs, readOnly = false }) {
         <div>
           <ModalSectionTitle>Stem</ModalSectionTitle>
           {selected.selectedVoiceLabel ? (
-            <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                {voiceMatch && voiceMatch.audioUrl && <PlayBtn id="voice" url={voiceMatch.audioUrl} />}
-                <span style={FIELD_VALUE}>{selected.selectedVoiceLabel}</span>
-                {!readOnly && <CopyButton text={selected.selectedVoiceLabel} />}
+            <div className="tfa-prow">
+              <div className="tfa-pn">
+                <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
+                  {voiceMatch && voiceMatch.audioUrl && <PlayBtn id="voice" url={voiceMatch.audioUrl} />}
+                  <span style={{ ...FIELD_VALUE, minWidth: 0, overflowWrap: 'anywhere' }}>{selected.selectedVoiceLabel}</span>
+                </div>
+                <div style={{ marginLeft: voiceMatch && voiceMatch.audioUrl ? 44 : 0, maxWidth: 360 }}><Progress id="voice" /></div>
               </div>
-              <div style={{ marginLeft: voiceMatch && voiceMatch.audioUrl ? 44 : 0, maxWidth: 360 }}><Progress id="voice" /></div>
-              {!readOnly && <div style={{ marginTop: 8 }}><ChangeVoice brief={selected} onUpdated={updateSelectedFields} /></div>}
+              {!readOnly ? <CopyButton text={selected.selectedVoiceLabel} /> : <span />}
+              {!readOnly ? <ChangeVoice brief={selected} onUpdated={updateSelectedFields} fill /> : <span />}
             </div>
           ) : (!readOnly ? <ChangeVoice brief={selected} onUpdated={updateSelectedFields} /> : dash)}
           {!readOnly && (
@@ -2953,13 +2969,13 @@ export default function DashboardClient({ briefs, readOnly = false }) {
             />
           )}
         </div>
-        <div style={{ marginTop: 20, paddingTop: 20, borderTop: '1px solid #ECE9DF' }}>
+        <div style={SECTION_DIVIDER}>
           <ModalSectionTitle>Muziek</ModalSectionTitle>
           {!tracks.length ? dash : (
             <div style={{ display: 'flex', flexDirection: 'column' }}>
               {multi && !readOnly && (
                 <div style={{ ...META_TEXT, marginBottom: 8 }}>
-                  Beluister de tracks en druk op Gebruikt bij de track die uiteindelijk is gebruikt.
+                  Beluister de tracks en markeer de track die uiteindelijk is gebruikt.
                 </div>
               )}
               {tracks.map((t, i) => {
@@ -2969,27 +2985,29 @@ export default function DashboardClient({ briefs, readOnly = false }) {
                 return (
                   <div
                     key={t.id || i}
-                    style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 0', borderTop: i ? '1px solid #F0EEE6' : 'none' }}
+                    className="tfa-prow"
+                    style={{ padding: '10px 0', borderTop: i ? '1px solid #F0EEE6' : 'none' }}
                   >
-                    <PlayBtn id={'t:' + (t.id || i)} url={url} />
-                    <div style={{ minWidth: 0, flex: 1, opacity: dim ? 0.5 : 1, transition: 'opacity .15s' }}>
-                      <div style={FIELD_VALUE}>{t.title || 'Onbekende track'}{t.artist ? ` (${t.artist})` : ''}</div>
-                      <div style={META_TEXT}>{t.playlistName || 'categorie onbekend'}</div>
-                      <Progress id={'t:' + (t.id || i)} />
+                    <div className="tfa-pn" style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
+                      <PlayBtn id={'t:' + (t.id || i)} url={url} />
+                      <div style={{ minWidth: 0, flex: 1, opacity: dim ? 0.5 : 1, transition: 'opacity .15s' }}>
+                        <div style={{ ...FIELD_VALUE, overflowWrap: 'anywhere' }}>{t.title || 'Onbekende track'}{t.artist ? ` (${t.artist})` : ''}</div>
+                        <div style={META_TEXT}>{t.playlistName || 'categorie onbekend'}</div>
+                        <Progress id={'t:' + (t.id || i)} />
+                      </div>
                     </div>
-                    {multi && !readOnly && (
+                    {isUsed && !readOnly ? <CopyButton text={trackText(t)} /> : <span />}
+                    {multi && !readOnly ? (
                       <button
                         type="button"
                         aria-pressed={!!isUsed}
                         onClick={() => handleMetaChange(selected.id, { usedTrackId: isUsed ? '' : t.id })}
                         title={isUsed ? 'Klik om dit weer los te laten' : 'Markeer als gebruikte track'}
-                        style={{ border: '1px solid ' + (isUsed ? '#D4AE2E' : '#D8D4C8'), background: isUsed ? '#E6C858' : '#FFFFFF', color: '#1D1D1D', borderRadius: 8, padding: '6px 12px', fontSize: 13, fontWeight: 500, cursor: 'pointer', flex: 'none', whiteSpace: 'nowrap' }}
+                        style={{ ...BTN_SMALL, width: '100%', ...(isUsed ? { border: '1px solid #D4AE2E', background: '#E6C858' } : {}) }}
                       >
-                        {isUsed ? 'Gebruikt ✓' : 'Gebruikt'}
+                        {isUsed ? 'In gebruik ✓' : 'Als gebruikt'}
                       </button>
-                    )}
-                    {multi && readOnly && isUsed && <span style={{ ...META_TEXT, fontWeight: 500 }}>Gebruikt</span>}
-                    {isUsed && !readOnly && <CopyButton text={trackText(t)} />}
+                    ) : (multi && readOnly && isUsed ? <span style={{ ...META_TEXT, fontWeight: 500 }}>Gebruikt</span> : <span />)}
                   </div>
                 );
               })}
@@ -3641,7 +3659,7 @@ export default function DashboardClient({ briefs, readOnly = false }) {
                     title={primary.title}
                     disabled={primary.disabled || primary.busy}
                     onClick={primary.onClick}
-                    style={{ border: 0, background: '#1D1D1D', color: '#FFFFFF', borderRadius: 8, padding: '8px 14px', fontSize: 13.5, fontWeight: 500, cursor: primary.disabled ? 'not-allowed' : 'pointer', opacity: primary.disabled ? 0.55 : 1, whiteSpace: 'nowrap', ...extra }}
+                    style={{ ...disabledOf(BTN_PRIMARY, primary.disabled), ...extra }}
                   >
                     {primary.busy ? 'Bezig…' : primary.label}
                   </button>
@@ -3757,7 +3775,7 @@ export default function DashboardClient({ briefs, readOnly = false }) {
             {modalTab === 'productie' && (
             <div
               style={{
-                marginTop: 20, background: '#FFFFFF', border: '1px solid #ECE9DF', borderRadius: 12, padding: '20px 22px',
+                marginTop: readOnly ? 24 : UI.cardGap, background: '#FFFFFF', border: '1px solid #ECE9DF', borderRadius: 12, padding: '20px 22px',
               }}
             >
               {(() => {
@@ -3777,7 +3795,7 @@ export default function DashboardClient({ briefs, readOnly = false }) {
                         </span>
                       )}
                       {!readOnly && (
-                        <button type="button" onClick={() => openMessages('productie')} style={{ marginLeft: 'auto', border: '1px solid #D4CFC0', background: '#FFFFFF', borderRadius: 8, fontWeight: 600, fontSize: 12.5, padding: '6px 12px', cursor: 'pointer', color: '#1D1D1D' }}>
+                        <button type="button" onClick={() => openMessages('productie')} style={{ ...BTN_SECONDARY, marginLeft: 'auto' }}>
                           Bericht aan klant
                         </button>
                       )}
@@ -3803,70 +3821,65 @@ export default function DashboardClient({ briefs, readOnly = false }) {
                       </div>
                     )}
 
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
                       <div>
-                        <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8, marginBottom: 4 }}>
-                          <label style={{ fontSize: 11, fontWeight: 600, color: '#6B675D' }}>
-                            Frame.io-link {rounds.length > 0 ? '(zelfde link, alleen aanpassen indien nodig)' : ''}
+                        <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8, marginBottom: 6 }}>
+                          <label htmlFor="review-link" style={{ ...SUB_LABEL, marginBottom: 0 }}>
+                            Frame.io-link{rounds.length > 0 ? ' (zelfde link, alleen aanpassen indien nodig)' : ''}
                           </label>
-                          {/* Moved here from the modal header, where it used to sit as its
-                              own standalone row above the tabs — this is where the link
-                              actually lives and gets edited, so opening it from right next
-                              to that field reads clearer than a disconnected header chip. */}
                           {selected.frameioLink && (
                             <a
                               href={selected.frameioLink}
                               target="_blank"
                               rel="noreferrer"
                               onClick={(e) => e.stopPropagation()}
-                              style={{ fontSize: 11, fontWeight: 600, color: '#1F6F8C', textDecoration: 'none', whiteSpace: 'nowrap' }}
+                              style={{ ...LINK, textDecoration: 'none', color: '#1F6F8C', whiteSpace: 'nowrap' }}
                             >
-                              🎧 Open Frame.io ↗
+                              Open Frame.io ↗
                             </a>
                           )}
                         </div>
-                        <div style={{ display: 'flex', gap: 8 }}>
-                          <input
-                            type="text"
-                            value={reviewLinkDraft}
-                            onChange={(e) => setReviewLinkDraft(e.target.value)}
-                            onKeyDown={(e) => { if (e.key === 'Enter' && !reviewBusy) handleAddReviewRound(selected.id); }}
-                            placeholder="Plak hier de Frame.io-link…"
-                            style={{ flex: 1, border: '1px solid #C9C5B9', borderRadius: 8, padding: '8px 10px', fontSize: 13, background: '#FFFFFF' }}
-                          />
-                          <button
-                            type="button"
-                            onClick={() => handleAddReviewRound(selected.id)}
-                            disabled={reviewBusy || !reviewLinkDraft.trim()}
-                            style={{
-                              border: 'none', borderRadius: 8, background: '#1D1D1D', color: '#FFFFFF', fontSize: 12.5, fontWeight: 600,
-                              padding: '8px 16px', whiteSpace: 'nowrap', cursor: reviewBusy || !reviewLinkDraft.trim() ? 'not-allowed' : 'pointer', opacity: reviewBusy || !reviewLinkDraft.trim() ? 0.6 : 1,
-                            }}
-                          >
-                            {rounds.length > 0 ? 'Nieuwe map delen' : 'Delen met klant'}
-                          </button>
+                        <input
+                          id="review-link"
+                          type="text"
+                          value={reviewLinkDraft}
+                          onChange={(e) => setReviewLinkDraft(e.target.value)}
+                          onKeyDown={(e) => { if (e.key === 'Enter' && !reviewBusy) handleAddReviewRound(selected.id); }}
+                          placeholder="Plak hier de Frame.io-link…"
+                          style={INPUT}
+                        />
+                        <div style={{ ...HELP_TEXT, color: '#6E5410', background: '#FBF9EC', border: '1px solid #EAE3C4', borderRadius: UI.radius, padding: '8px 10px', marginTop: 8 }}>
+                          Zet in Frame.io de reacties uit voor deze share. De klant leest op de reviewpagina dat hij alleen kan luisteren en dat feedback in SpotFlow gaat.
                         </div>
                       </div>
                       <div>
-                        <label style={{ fontSize: 11, fontWeight: 600, color: '#6B675D', display: 'block', marginBottom: 4 }}>
+                        <label htmlFor="review-note" style={{ ...SUB_LABEL, display: 'block' }}>
                           Notitie voor de klant (optioneel)
                         </label>
                         <textarea
+                          id="review-note"
                           value={reviewNoteDraft}
                           onChange={(e) => setReviewNoteDraft(e.target.value)}
                           placeholder="Bijv. &quot;we hebben de intro ingekort en de muziek iets zachter gezet&quot;… verschijnt bij deze map op de reviewpagina en in de e-mail."
                           rows={2}
-                          style={{ width: '100%', boxSizing: 'border-box', border: '1px solid #C9C5B9', borderRadius: 8, padding: '8px 10px', fontSize: 12.5, fontFamily: 'inherit', resize: 'vertical', background: '#FFFFFF' }}
+                          style={TEXTAREA}
                         />
                       </div>
-                      <div style={{ fontSize: 11, color: '#6B675D' }}>
-                        Voegt nu ({formatDateTime(new Date().toISOString())}) toe als nieuwe map binnen dezelfde Frame.io-link.
-                      </div>
-                      <div style={{ fontSize: 11.5, color: '#6E5410', background: '#FBF9EC', border: '1px solid #EAE3C4', borderRadius: 8, padding: '8px 10px', lineHeight: 1.5 }}>
-                        Zet in Frame.io de reacties uit voor deze share. De klant leest op de reviewpagina dat hij alleen kan luisteren en dat feedback in SpotFlow gaat.
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+                        <div style={HELP_TEXT}>
+                          Komt nu ({formatDateTime(new Date().toISOString())}) als nieuwe map binnen dezelfde Frame.io-link.
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleAddReviewRound(selected.id)}
+                          disabled={reviewBusy || !reviewLinkDraft.trim()}
+                          style={disabledOf(BTN_PRIMARY, reviewBusy || !reviewLinkDraft.trim())}
+                        >
+                          {rounds.length > 0 ? 'Nieuwe map delen' : 'Delen met klant'}
+                        </button>
                       </div>
                       {reviewError && (
-                        <div style={{ fontSize: 12, fontWeight: 600, color: '#C2513F' }}>
+                        <div role="alert" style={{ fontSize: 12, fontWeight: 600, color: '#C2513F' }}>
                           Delen is niet gelukt, probeer het opnieuw.
                         </div>
                       )}
@@ -3880,86 +3893,102 @@ export default function DashboardClient({ briefs, readOnly = false }) {
             {modalTab === 'uitlevering' && selected.reviewApprovedAt && (
             <div
               style={{
-                marginTop: 20, background: '#FFFFFF', border: '1px solid #ECE9DF', borderRadius: 12, padding: '20px 22px',
+                marginTop: 24, background: '#FFFFFF', border: '1px solid #ECE9DF', borderRadius: 12, padding: '20px 22px',
               }}
             >
-              {/* Deliberately generic, not Advision-specific — this same tab
+              {/* Deliberately generic, not Advision-specific: this same tab
                   is meant to work unchanged the day TFA delivers to a
                   different agency or straight to a client. The recipient
                   field is a free-text + datalist combo so a producer can
                   either pick a previously-used address (remembered
                   automatically by saveDelivery in lib/db.js, shared across
                   every brief, not just this one) or type a brand new one. */}
-              {selected.deliveredAt ? (
-                <div style={{ marginBottom: 12 }}>
-                  <span style={{ fontSize: 12.5, fontWeight: 700, color: '#1D7A46' }}>
-                    ✓ Verzonden naar {selected.deliveryRecipientEmail} op {formatDateTime(selected.deliveredAt)}
-                  </span>
-                  <div style={{ fontSize: 12, color: '#5C5850', marginTop: 4 }}>
-                    {selected.archivedAt
-                      ? 'Deze brief staat in het archief.'
-                      : 'De brief gaat ' + AUTO_ARCHIVE_DAYS + ' dagen na de laatste levering vanzelf naar het archief. Je kunt hem altijd terugzetten.'}
+              <ModalSectionTitle>Uitlevering</ModalSectionTitle>
+              {(() => {
+                const sendOff = deliveryBusy || !deliveryLinkDraft.trim() || !deliveryEmailDraft.trim();
+                const form = (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+                    <div>
+                      <label htmlFor="delivery-link" style={{ ...SUB_LABEL, display: 'block' }}>Frame.io-link (WAV-masters)</label>
+                      <input
+                        id="delivery-link"
+                        type="text"
+                        value={deliveryLinkDraft}
+                        onChange={(e) => setDeliveryLinkDraft(e.target.value)}
+                        placeholder="Plak hier de Frame.io-link met de WAV-bestanden…"
+                        style={INPUT}
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="delivery-email" style={{ ...SUB_LABEL, display: 'block' }}>E-mailadres ontvanger</label>
+                      <input
+                        id="delivery-email"
+                        type="text"
+                        list="delivery-recipients-list"
+                        value={deliveryEmailDraft}
+                        onChange={(e) => setDeliveryEmailDraft(e.target.value)}
+                        placeholder="bijv. delivery@advisionmedia.nl"
+                        style={INPUT}
+                      />
+                      <datalist id="delivery-recipients-list">
+                        {deliveryRecipients.map((r) => (
+                          <option key={r.id} value={r.email} />
+                        ))}
+                      </datalist>
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+                      <div style={{ ...HELP_TEXT, flex: '1 1 260px' }}>
+                        Verstuurt direct een e-mail met deze link naar het opgegeven adres, met een overzicht van script, stem en gekozen muziek.
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (selected.deliveredAt && typeof window !== 'undefined' && !window.confirm('Opnieuw versturen naar ' + deliveryEmailDraft.trim() + '? Er gaat direct een e-mail uit.')) return;
+                          handleSendDelivery(selected.id);
+                        }}
+                        disabled={sendOff}
+                        style={disabledOf(selected.deliveredAt ? BTN_SECONDARY : BTN_PRIMARY, sendOff)}
+                      >
+                        {selected.deliveredAt ? 'Opnieuw versturen' : 'Versturen'}
+                      </button>
+                    </div>
+                    {deliveryError && (
+                      <div role="alert" style={{ fontSize: 12, fontWeight: 600, color: '#C2513F' }}>
+                        Versturen is niet gelukt, probeer het opnieuw.
+                      </div>
+                    )}
                   </div>
-                </div>
-              ) : (
-                <div style={{ fontSize: 12.5, fontWeight: 600, color: '#5C5850', marginBottom: 12 }}>
-                  Nog niet uitgeleverd
-                </div>
-              )}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                <div>
-                  <label style={{ fontSize: 11, fontWeight: 600, color: '#6B675D', display: 'block', marginBottom: 4 }}>
-                    Frame.io-link (WAV-masters)
-                  </label>
-                  <input
-                    type="text"
-                    value={deliveryLinkDraft}
-                    onChange={(e) => setDeliveryLinkDraft(e.target.value)}
-                    placeholder="Plak hier de Frame.io-link met de WAV-bestanden…"
-                    style={{ width: '100%', boxSizing: 'border-box', border: '1px solid #C9C5B9', borderRadius: 8, padding: '8px 10px', fontSize: 13, background: '#FFFFFF' }}
-                  />
-                </div>
-                <div>
-                  <label style={{ fontSize: 11, fontWeight: 600, color: '#6B675D', display: 'block', marginBottom: 4 }}>
-                    E-mailadres ontvanger
-                  </label>
-                  <input
-                    type="text"
-                    list="delivery-recipients-list"
-                    value={deliveryEmailDraft}
-                    onChange={(e) => setDeliveryEmailDraft(e.target.value)}
-                    placeholder="bijv. delivery@advisionmedia.nl"
-                    style={{ width: '100%', boxSizing: 'border-box', border: '1px solid #C9C5B9', borderRadius: 8, padding: '8px 10px', fontSize: 13, background: '#FFFFFF' }}
-                  />
-                  <datalist id="delivery-recipients-list">
-                    {deliveryRecipients.map((r) => (
-                      <option key={r.id} value={r.email} />
-                    ))}
-                  </datalist>
-                </div>
-                <div>
-                  <button
-                    type="button"
-                    onClick={() => handleSendDelivery(selected.id)}
-                    disabled={deliveryBusy || !deliveryLinkDraft.trim() || !deliveryEmailDraft.trim()}
-                    style={{
-                      border: 'none', borderRadius: 8, background: '#1D1D1D', color: '#FFFFFF', fontSize: 12.5, fontWeight: 600,
-                      padding: '8px 16px', cursor: deliveryBusy || !deliveryLinkDraft.trim() || !deliveryEmailDraft.trim() ? 'not-allowed' : 'pointer',
-                      opacity: deliveryBusy || !deliveryLinkDraft.trim() || !deliveryEmailDraft.trim() ? 0.6 : 1,
-                    }}
-                  >
-                    {selected.deliveredAt ? 'Opnieuw versturen' : 'Versturen'}
-                  </button>
-                </div>
-                <div style={{ fontSize: 11, color: '#6B675D' }}>
-                  Verstuurt direct een e-mail met deze link naar het opgegeven adres, met een overzicht van script, stem en gekozen muziek.
-                </div>
-                {deliveryError && (
-                  <div style={{ fontSize: 12, fontWeight: 600, color: '#C2513F' }}>
-                    Versturen is niet gelukt, probeer het opnieuw.
-                  </div>
-                )}
-              </div>
+                );
+                if (!selected.deliveredAt) {
+                  return (
+                    <>
+                      <div style={{ ...SUB_LABEL, color: '#5C5850' }}>Nog niet uitgeleverd</div>
+                      {form}
+                    </>
+                  );
+                }
+                return (
+                  <>
+                    <div style={{ fontSize: 13.5, fontWeight: 600, color: '#1D7A46' }}>
+                      ✓ Verzonden naar {selected.deliveryRecipientEmail} op {formatDateTime(selected.deliveredAt)}
+                    </div>
+                    {selected.deliveryLink && (
+                      <div style={{ ...HELP_TEXT, marginTop: 6, overflowWrap: 'anywhere' }}>
+                        Masters: <a href={selected.deliveryLink} target="_blank" rel="noreferrer" style={{ ...LINK, fontWeight: 500 }}>{selected.deliveryLink}</a>
+                      </div>
+                    )}
+                    <div style={{ ...HELP_TEXT, marginTop: 4 }}>
+                      {selected.archivedAt
+                        ? 'Deze brief staat in het archief.'
+                        : 'De brief gaat ' + AUTO_ARCHIVE_DAYS + ' dagen na de laatste levering vanzelf naar het archief. Je kunt hem altijd terugzetten.'}
+                    </div>
+                    <details style={{ ...SECTION_DIVIDER }}>
+                      <summary style={{ ...LINK, listStyle: 'revert' }}>Opnieuw versturen of een andere link sturen</summary>
+                      <div style={{ marginTop: 14 }}>{form}</div>
+                    </details>
+                  </>
+                );
+              })()}
             </div>
             )}
 
@@ -4011,7 +4040,7 @@ export default function DashboardClient({ briefs, readOnly = false }) {
                   <Field label="E-mail" empty={!selected.contactEmail}>
                     {selected.contactEmail || 'Nog niet opgegeven'}
                     {selected.contactEmail && !readOnly && (
-                      <button type="button" onClick={() => setMailOpen({ preselect: 'latest' })} style={{ marginLeft: 10, border: '1px solid #D6D2C6', background: '#fff', borderRadius: 6, padding: '2px 9px', fontSize: 12, fontWeight: 600, color: '#383209', cursor: 'pointer', fontFamily: 'inherit' }}>Mail met context</button>
+                      <button type="button" onClick={() => setMailOpen({ preselect: 'latest' })} style={{ ...BTN_SMALL, marginLeft: 10 }}>Mail met context</button>
                     )}
                   </Field>
                   {parseAdditionalContacts(selected).map((c, i) => (
@@ -4043,7 +4072,7 @@ export default function DashboardClient({ briefs, readOnly = false }) {
                 <span>Aangemaakt {formatShortDateTime(selected.createdAt)}</span>
                 {selected.submittedAt && <span>Verzonden {formatShortDateTime(selected.submittedAt)}</span>}
                 {!readOnly && (
-                  <button type="button" onClick={() => { setModalTab('briefing'); if (modalBodyRef.current) modalBodyRef.current.scrollTop = 0; }} style={{ marginLeft: 'auto', border: 0, background: 'none', padding: 0, font: 'inherit', color: '#383209', fontWeight: 600, textDecoration: 'underline', cursor: 'pointer' }}>
+                  <button type="button" onClick={() => { setModalTab('briefing'); if (modalBodyRef.current) modalBodyRef.current.scrollTop = 0; }} style={{ ...LINK, marginLeft: 'auto' }}>
                     Alle antwoorden van de klant: Briefing →
                   </button>
                 )}
@@ -4083,7 +4112,7 @@ export default function DashboardClient({ briefs, readOnly = false }) {
             {modalTab === 'briefing' && <BriefingPanel brief={selected} showProof={!readOnly} />}
 
             {modalTab === 'overzicht' && !readOnly && (
-            <div style={{ marginTop: 20 }}>
+            <div style={{ marginTop: 24 }}>
               <div style={refCardStyle}>
                 <ModalSectionTitle>Team en notities</ModalSectionTitle>
                 <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
@@ -4094,7 +4123,7 @@ export default function DashboardClient({ briefs, readOnly = false }) {
                       value={ASSIGNEE_OPTIONS.includes(selected.assignedTo) ? selected.assignedTo : ''}
                       onChange={(e) => handleMetaChange(selected.id, { assignedTo: e.target.value })}
                       disabled={metaBusy}
-                      style={{ width: '100%', border: '1px solid #C9C5B9', borderRadius: 8, padding: '8px 10px', fontSize: 13, background: '#FFFFFF' }}
+                      style={INPUT}
                     >
                       <option value="">Niet toegewezen</option>
                       {ASSIGNEE_OPTIONS.map((name) => (
@@ -4122,8 +4151,8 @@ export default function DashboardClient({ briefs, readOnly = false }) {
                       onChange={(e) => handleMetaChange(selected.id, { airDate: e.target.value, dateUnknown: e.target.value ? false : selected.dateUnknown, airMonth: e.target.value ? '' : selected.airMonth })}
                       disabled={metaBusy}
                       style={{
-                        width: '100%', border: '1px solid #C9C5B9', borderRadius: 8, padding: '8px 10px', fontSize: 13,
-                        background: '#FFFFFF', color: deliveryDeadlineMeta(selected, selected.status).color,
+                        ...INPUT,
+                        color: deliveryDeadlineMeta(selected, selected.status).color,
                         fontWeight: deliveryDeadlineMeta(selected, selected.status).overdue ? 700 : 400,
                       }}
                     />
@@ -4134,9 +4163,9 @@ export default function DashboardClient({ briefs, readOnly = false }) {
                   </div>
                 </div>
 
-                <div style={{ marginTop: 20, paddingTop: 20, borderTop: '1px solid #ECE9DF' }}>
-                  <div style={{ fontSize: 12, fontWeight: 500, color: '#5C5850', marginBottom: 8 }}>
-                    Interne notities <span style={{ opacity: 0.7 }}>(niet zichtbaar voor de klant)</span>
+                <div style={SECTION_DIVIDER}>
+                  <div style={SUB_LABEL}>
+                    Interne notities <span style={{ fontWeight: 400, color: UI.muted }}>(niet zichtbaar voor de klant)</span>
                   </div>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxHeight: 180, overflowY: 'auto', marginBottom: 10 }}>
                     {parseInternalNotes(selected).slice().reverse().map((n) => (
@@ -4155,17 +4184,14 @@ export default function DashboardClient({ briefs, readOnly = false }) {
                                   cancelEditNote();
                                 }
                               }}
-                              style={{ width: '100%', minHeight: 50, border: '1px solid #C9C5B9', borderRadius: 6, padding: '6px 8px', fontSize: 13, fontFamily: 'inherit', resize: 'vertical' }}
+                              style={{ ...TEXTAREA, minHeight: 50 }}
                             />
                             <div style={{ display: 'flex', gap: 8, marginTop: 6 }}>
                               <button
                                 type="button"
                                 onClick={() => handleEditNote(selected.id, n.id)}
                                 disabled={editNoteBusy || !editNoteDraft.trim()}
-                                style={{
-                                  border: 'none', borderRadius: 6, background: '#1D1D1D', color: '#FFFFFF', fontSize: 12, fontWeight: 600,
-                                  padding: '5px 12px', cursor: editNoteBusy || !editNoteDraft.trim() ? 'not-allowed' : 'pointer', opacity: editNoteBusy || !editNoteDraft.trim() ? 0.6 : 1,
-                                }}
+                                style={disabledOf(BTN_PRIMARY_SMALL, editNoteBusy || !editNoteDraft.trim())}
                               >
                                 Opslaan
                               </button>
@@ -4173,7 +4199,7 @@ export default function DashboardClient({ briefs, readOnly = false }) {
                                 type="button"
                                 onClick={cancelEditNote}
                                 disabled={editNoteBusy}
-                                style={{ border: '1px solid #C9C5B9', borderRadius: 6, background: '#FFFFFF', color: '#5C5850', fontSize: 12, fontWeight: 600, padding: '5px 12px', cursor: 'pointer' }}
+                                style={BTN_SMALL}
                               >
                                 Annuleren
                               </button>
@@ -4209,16 +4235,13 @@ export default function DashboardClient({ briefs, readOnly = false }) {
                       onChange={(e) => setNoteDraft(e.target.value)}
                       onKeyDown={(e) => { if (e.key === 'Enter' && !noteBusy) handleAddNote(selected.id); }}
                       placeholder="Voeg een interne notitie toe…"
-                      style={{ flex: 1, border: '1px solid #C9C5B9', borderRadius: 8, padding: '8px 10px', fontSize: 13, background: '#FFFFFF' }}
+                      style={{ ...INPUT, flex: 1, width: 'auto', minWidth: 0 }}
                     />
                     <button
                       type="button"
                       onClick={() => handleAddNote(selected.id)}
                       disabled={noteBusy || !noteDraft.trim()}
-                      style={{
-                        border: 'none', borderRadius: 8, background: '#1D1D1D', color: '#FFFFFF', fontSize: 12.5, fontWeight: 600,
-                        padding: '8px 16px', cursor: noteBusy || !noteDraft.trim() ? 'not-allowed' : 'pointer', opacity: noteBusy || !noteDraft.trim() ? 0.6 : 1,
-                      }}
+                      style={disabledOf(BTN_PRIMARY, noteBusy || !noteDraft.trim())}
                     >
                       Toevoegen
                     </button>
@@ -4260,7 +4283,7 @@ export default function DashboardClient({ briefs, readOnly = false }) {
                   setSelected((cur) => (cur && cur.id === updated.id ? { ...cur, ...updated } : cur));
                 }}
               />
-              {!(selected.submittedAt && !selected.scriptsReleasedAt) && !(selected.scriptsReleasedAt && !selected.finalizedAt && !/script_chosen/.test(String(selected.eventLog || ''))) && !(selected.finalizedAt && scriptCheckState(selected)) && (() => {
+              {!(!readOnly && selected.submittedAt && !selected.finalizedAt) && !(selected.submittedAt && !selected.scriptsReleasedAt) && !(selected.scriptsReleasedAt && !selected.finalizedAt && !/script_chosen/.test(String(selected.eventLog || ''))) && !(selected.finalizedAt && scriptCheckState(selected)) && (() => {
                 // Was missing the brief's variations entirely — the client
                 // could always see them on their own overview page and in
                 // the confirmation email, but the dashboard's Script card
@@ -4334,7 +4357,7 @@ export default function DashboardClient({ briefs, readOnly = false }) {
                       </div>
                     )}
                     <div style={{ marginTop: 12, ...META_TEXT, fontSize: 11.5 }}>
-                      Wie wat wanneer wijzigde, staat in <button type="button" onClick={() => setModalTab('historie')} style={{ border: 'none', background: 'none', padding: 0, color: '#383209', textDecoration: 'underline', cursor: 'pointer', fontSize: 11.5 }}>Historie</button>.
+                      Wie wat wanneer wijzigde, staat in <button type="button" onClick={() => setModalTab('historie')} style={{ ...LINK, fontSize: 12 }}>Historie</button>.
                     </div>
                   </div>
                 );
@@ -4395,6 +4418,22 @@ export default function DashboardClient({ briefs, readOnly = false }) {
           .tfa-stats-grid .tfa-stat-num { font-size: 22px !important; margin-top: 2px !important; }
         }
         .tfa-modal-grid > div:empty { display: none; }
+        /* Rows with a name on the left and actions on the right (voices, extra voices, music).
+           The two right-hand columns are fixed, so every Kopieer and every second action lines up. */
+        .tfa-prow { display: grid; grid-template-columns: minmax(0, 1fr) 84px 104px; gap: 10px; align-items: center; }
+        .tfa-prow-x { grid-template-columns: minmax(0, 1fr) 170px 210px 84px 104px; align-items: start; }
+        .tfa-prow-x > .tfa-pn, .tfa-prow-x > button, .tfa-prow-x > .tfa-xin { margin-top: 0; }
+        .tfa-prow-x > .tfa-pn { align-self: center; }
+        .tfa-prow-x > button { align-self: center; }
+        .tfa-prow .tfa-pl { display: none; font-size: 11.5px; color: #6B675D; margin-bottom: 3px; }
+        @media (max-width: 760px) {
+          .tfa-prow, .tfa-prow-x { grid-template-columns: minmax(0, 1fr) 84px 104px; }
+          .tfa-prow-x .tfa-xin { grid-column: 1 / -1; order: 5; }
+          .tfa-prow-x { padding: 10px 0 !important; border-top: 1px solid #F0EEE6; }
+          .tfa-prow-x > button { align-self: center; }
+          .tfa-prow-x.tfa-xhead { display: none; }
+          .tfa-prow .tfa-pl { display: block; }
+        }
         @media (max-width: 560px) {
           .tfa-modal-tabs { gap: 12px !important; }
           .tfa-modal-tab { font-size: 13px !important; }

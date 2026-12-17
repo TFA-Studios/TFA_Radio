@@ -3,12 +3,13 @@
 // Two staff-only panels about evidence: the locked proof copies of what the
 // client filled in (with PDF), and the delivery status of every email sent.
 import { useCallback, useEffect, useState } from 'react';
+import { BTN_SECONDARY, BTN_SMALL, LINK, disabledOf } from './ui';
 import { formatShortDateTime } from './flowData';
 import { SNAPSHOT_KINDS } from '../lib/snapshotKinds.js';
 import { EMAIL_STATUS_LABELS, EMAIL_PROBLEM_STATUSES } from '../lib/emailStatus.js';
 
 const card = { background: '#FFFFFF', border: '1px solid #ECE9DF', borderRadius: 12, padding: '20px 22px' };
-const btn = { border: '1px solid #D2CFC8', background: '#fff', borderRadius: 8, padding: '7px 12px', fontSize: 12.5, fontWeight: 600, cursor: 'pointer', color: '#1D1D1D' };
+const btn = BTN_SECONDARY;
 const title = { fontSize: 12, fontWeight: 500, color: '#6B675D', textTransform: 'uppercase', letterSpacing: '.06em', margin: '0 0 14px' };
 
 function useJson(url, version) {
@@ -54,7 +55,7 @@ export function ProofSnapshotsPanel({ briefId, hasSubmitted }) {
         </div>
       ))}
       <div style={{ marginTop: 10, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-        <button type="button" onClick={save} disabled={busy} style={btn}>{busy ? 'Bezig…' : 'Nu vastleggen'}</button>
+        <button type="button" onClick={save} disabled={busy} style={disabledOf(btn, busy)}>{busy ? 'Bezig…' : 'Nu vastleggen'}</button>
         <span style={{ fontSize: 11.5, color: '#6B675D' }}>
           {hasSubmitted ? 'Legt de brief vast zoals hij nu is (staat dan als "Door TFA vastgelegd").' : 'De klant heeft nog niet verstuurd; dit legt vast wat er nu staat.'}
         </span>
@@ -82,7 +83,7 @@ export function EmailStatusPanel({ briefId, onlyProblems, onOpenHistory }) {
           {first.kind} aan {first.to || 'onbekend'} · {EMAIL_STATUS_LABELS[first.status] || first.status}{more > 0 ? ` (+${more} andere)` : ''}
         </span>
         {onOpenHistory && (
-          <button type="button" onClick={onOpenHistory} style={{ marginLeft: 'auto', border: 0, background: 'none', padding: 0, font: 'inherit', fontWeight: 600, color: '#1D1D1D', textDecoration: 'underline', textUnderlineOffset: 3, cursor: 'pointer' }}>Bekijk details</button>
+          <button type="button" onClick={onOpenHistory} style={{ ...LINK, marginLeft: 'auto' }}>Bekijk details</button>
         )}
       </div>
     );

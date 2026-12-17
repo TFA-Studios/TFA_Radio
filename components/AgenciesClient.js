@@ -418,7 +418,7 @@ export default function AgenciesClient({ initialAgencies }) {
           className="btn-primary"
           style={{ alignSelf: 'flex-start', padding: '10px 20px', borderRadius: 999, fontSize: 13, fontWeight: 600 }}
         >
-          + Nieuwe agency
+          + Nieuw agentschap
         </button>
       )}
     </div>

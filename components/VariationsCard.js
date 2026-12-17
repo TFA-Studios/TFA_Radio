@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { BTN_PRIMARY, BTN_SECONDARY, TEXTAREA, HELP_TEXT, disabledOf } from './ui';
 import { variationsCountOf, parseVariationInfo, variationInfoLabel } from './flowData';
 import { variationsPhaseOf, chosenEntryOf } from '../lib/variationsFlow.js';
 
@@ -34,15 +35,15 @@ export default function VariationsCard({ brief, running, busyMake, makeNow, onUp
   // Follow what the writer saved, unless TFA is typing something.
   useEffect(() => { if (!dirty) setTexts(saved); }, [savedKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const btn = { border: '1px solid #D2CFC8', background: '#fff', borderRadius: 8, padding: '10px 16px', fontSize: 13, fontWeight: 600, cursor: 'pointer', color: '#1D1D1D', lineHeight: 1.2 };
-  const dark = { ...btn, background: '#1D1D1D', color: '#fff', borderColor: '#1D1D1D' };
+  const btn = BTN_SECONDARY;
+  const dark = BTN_PRIMARY;
   const card = { marginBottom: 14, background: '#FBF9EC', border: '1px solid #E6DDA8', borderRadius: 12, padding: '14px 16px' };
 
   if (phase === 'choosing') {
     return (
       <div style={card} data-variations-card="choosing">
         <div style={{ fontSize: 13, fontWeight: 700 }}>Variaties volgen na de keuze van de klant</div>
-        <div style={{ fontSize: 12.5, color: '#5C5850', marginTop: 4, lineHeight: 1.5 }}>
+        <div style={{ ...HELP_TEXT, marginTop: 4 }}>
           De klant krijgt eerst de hoofdspots. Zodra een hoofdspot is goedgekeurd, maak je hier de {count > 1 ? count + ' variaties' : 'variatie'} bij die keuze.
         </div>
       </div>
@@ -80,11 +81,11 @@ export default function VariationsCard({ brief, running, busyMake, makeNow, onUp
       {phase === 'make' && (
         <>
           <div style={{ fontSize: 13, fontWeight: 700 }}>De klant koos een hoofdspot. Maak nu de variaties.</div>
-          <div style={{ fontSize: 12.5, color: '#5C5850', margin: '4px 0 10px', lineHeight: 1.5 }}>
+          <div style={{ ...HELP_TEXT, margin: '4px 0 10px' }}>
             SpotFlow schrijft {count > 1 ? 'de ' + count + ' variaties' : 'de variatie'} op basis van de brief en de hoofdspot die de klant goedkeurde. Daarna kijk jij ze na en geef je ze vrij. De klant wacht tot dan.
           </div>
-          <textarea value={comment} onChange={(e) => setComment(e.target.value)} rows={2} placeholder="Opmerking voor de schrijver (optioneel)" style={{ width: '100%', boxSizing: 'border-box', border: '1px solid #D9D3BC', borderRadius: 8, padding: '8px 10px', fontSize: 13, fontFamily: 'inherit', marginBottom: 10, background: '#fff' }} />
-          <button type="button" disabled={running || busyMake} onClick={() => makeNow(comment)} style={dark}>
+          <textarea value={comment} onChange={(e) => setComment(e.target.value)} rows={2} placeholder="Opmerking voor de schrijver (optioneel)" style={{ ...TEXTAREA, marginBottom: 10 }} />
+          <button type="button" disabled={running || busyMake} onClick={() => makeNow(comment)} style={disabledOf(dark, running || busyMake)}>
             {running || busyMake ? 'Bezig met schrijven…' : 'Variaties maken'}
           </button>
         </>
@@ -94,7 +95,7 @@ export default function VariationsCard({ brief, running, busyMake, makeNow, onUp
           <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 2 }}>
             {phase === 'released' ? 'Variaties zijn vrijgegeven aan de klant' : 'Variaties nakijken en vrijgeven'}
           </div>
-          <div style={{ fontSize: 12.5, color: '#5C5850', marginBottom: 12, lineHeight: 1.5 }}>
+          <div style={{ ...HELP_TEXT, marginBottom: 12 }}>
             {phase === 'released'
               ? 'Vrijgegeven op ' + new Date(brief.variationsReleasedAt).toLocaleString('nl-NL', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) + '. Een wijziging is meteen zichtbaar voor de klant.'
               : 'Pas aan waar nodig. De klant ziet de variaties pas na het vrijgeven.'}
@@ -105,17 +106,17 @@ export default function VariationsCard({ brief, running, busyMake, makeNow, onUp
               <div key={i} style={{ marginBottom: 14 }}>
                 <div style={{ fontSize: 12, fontWeight: 700, color: '#5C5850', marginBottom: 6 }}>{count > 1 ? 'Variatie ' + (i + 1) : 'Variatie'}{label ? ' · ' + label : ''}</div>
                 <Gauge text={t} brief={brief}>
-                  <textarea value={t} onChange={(e) => { const v = e.target.value; setTexts((cur) => cur.map((x, j) => (j === i ? v : x))); setDirty(true); setDone(''); }} rows={4} style={{ width: '100%', boxSizing: 'border-box', border: '1px solid #D9D3BC', borderRadius: 8, padding: '10px 12px', fontSize: 14, lineHeight: 1.6, fontFamily: 'inherit', background: '#fff', resize: 'vertical' }} />
+                  <textarea value={t} onChange={(e) => { const v = e.target.value; setTexts((cur) => cur.map((x, j) => (j === i ? v : x))); setDirty(true); setDone(''); }} rows={4} style={{ ...TEXTAREA, padding: '10px 12px', fontSize: 14, lineHeight: 1.6 }} />
                 </Gauge>
               </div>
             );
           })}
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
             {phase === 'review' && (
-              <button type="button" disabled={!!busy || running || busyMake} onClick={release} style={dark}>{busy === 'release' ? 'Bezig…' : 'Vrijgeven aan klant'}</button>
+              <button type="button" disabled={!!busy || running || busyMake} onClick={release} style={disabledOf(dark, !!busy || running || busyMake)}>{busy === 'release' ? 'Bezig…' : 'Vrijgeven aan klant'}</button>
             )}
-            <button type="button" disabled={!!busy || !dirty} onClick={save} style={btn}>{busy === 'save' ? 'Bezig…' : 'Opslaan'}</button>
-            <button type="button" disabled={!!busy || running || busyMake} onClick={() => makeNow(comment)} style={btn}>{running || busyMake ? 'Bezig met schrijven…' : 'Opnieuw maken'}</button>
+            <button type="button" disabled={!!busy || !dirty} onClick={save} style={disabledOf(btn, !!busy || !dirty)}>{busy === 'save' ? 'Bezig…' : 'Opslaan'}</button>
+            <button type="button" disabled={!!busy || running || busyMake} onClick={() => makeNow(comment)} style={disabledOf(btn, !!busy || running || busyMake)}>{running || busyMake ? 'Bezig met schrijven…' : 'Opnieuw maken'}</button>
             {phase === 'review' && (
               <label style={{ fontSize: 12.5, color: '#5C5850', display: 'flex', gap: 6, alignItems: 'center', cursor: 'pointer' }}>
                 <input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} /> Klant mailen
@@ -123,7 +124,7 @@ export default function VariationsCard({ brief, running, busyMake, makeNow, onUp
             )}
           </div>
           {(phase === 'review' || phase === 'released') && (
-            <textarea value={comment} onChange={(e) => setComment(e.target.value)} rows={1} placeholder="Opmerking voor opnieuw maken (optioneel)" style={{ width: '100%', boxSizing: 'border-box', border: '1px solid #D9D3BC', borderRadius: 8, padding: '8px 10px', fontSize: 13, fontFamily: 'inherit', marginTop: 10, background: '#fff' }} />
+            <textarea value={comment} onChange={(e) => setComment(e.target.value)} rows={1} placeholder="Opmerking voor opnieuw maken (optioneel)" style={{ ...TEXTAREA, marginTop: 10 }} />
           )}
         </>
       )}

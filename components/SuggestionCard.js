@@ -2,16 +2,17 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { suggestionOf, MAX_SUGGESTED, DEMO_WITH } from '../lib/suggestion';
+import { UI, BTN_PRIMARY, BTN_SECONDARY, BTN_SMALL, INPUT, TEXTAREA, SECTION_TITLE, SUB_LABEL, HELP_TEXT, disabledOf } from './ui';
 
 // "Voorstel aan klant" (staff only). For clients we give extra attention, TFA can
 // put a voice and music shortlist (and a demo link made outside SpotFlow) in
 // front of the client before the script is approved. The client still chooses;
 // their voice and music steps open early and show these picks on top. The
 // default flow for everyone else is untouched.
-const field = { width: '100%', boxSizing: 'border-box', border: '1px solid #D4CFC0', borderRadius: 8, padding: '9px 11px', fontSize: 13.5, lineHeight: 1.5, fontFamily: 'inherit' };
-const btn = { border: '1px solid #D8D4C8', background: '#fff', borderRadius: 8, padding: '8px 14px', fontSize: 13, fontWeight: 600, cursor: 'pointer', color: '#1D1D1D' };
+const field = INPUT;
+const btn = BTN_SECONDARY;
 const chip = { display: 'inline-flex', alignItems: 'center', gap: 6, background: '#FBF0C8', border: '1px solid #E6C858', borderRadius: 999, padding: '4px 6px 4px 12px', fontSize: 13, fontWeight: 600 };
-const label = { fontSize: 11, fontWeight: 700, letterSpacing: '.06em', textTransform: 'uppercase', color: '#6B675D', margin: '14px 0 6px' };
+const label = { ...SUB_LABEL, margin: '16px 0 6px' };
 
 function when(iso) {
   try { return new Date(iso).toLocaleString('nl-NL', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); } catch (e) { return ''; }
@@ -80,8 +81,8 @@ export default function SuggestionCard({ brief, pool, PlayBtn, Progress, onUpdat
   const titles = sg.music.map((id) => (trackById(id) || {}).title || 'track');
 
   return (
-    <div style={{ marginBottom: 20, paddingBottom: 20, borderBottom: '1px solid #ECE9DF' }} data-suggestion="1">
-      <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '.08em', textTransform: 'uppercase', color: '#6B675D', marginBottom: 8 }}>Voorstel aan klant</div>
+    <div style={{ marginBottom: UI.sectionGap, paddingBottom: UI.sectionGap, borderBottom: '1px solid ' + UI.divider }} data-suggestion="1">
+      <div style={SECTION_TITLE}>Voorstel aan klant</div>
       {done && <div style={{ fontSize: 12.5, color: '#2F5D1E', marginBottom: 8 }}>{done}</div>}
       {pushed && !open && (
         <div style={{ background: '#F2F7EC', border: '1px solid #C9DDB8', borderRadius: 10, padding: '12px 14px' }}>
@@ -92,7 +93,7 @@ export default function SuggestionCard({ brief, pool, PlayBtn, Progress, onUpdat
             {sg.demoLink && <div><b>Demo ({DEMO_WITH[sg.demoWith] || 'voorproefje'}):</b> <a href={sg.demoLink} target="_blank" rel="noreferrer" style={{ color: '#383209' }}>{sg.demoLink}</a></div>}
             {sg.note && <div style={{ marginTop: 4, whiteSpace: 'pre-wrap' }}>{sg.note}</div>}
           </div>
-          <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+          <div style={{ display: 'flex', gap: 10, marginTop: 12, flexWrap: 'wrap' }}>
             <button type="button" style={btn} onClick={() => setOpen(true)}>Aanpassen en opnieuw sturen</button>
             <button type="button" disabled={!!busy} style={btn} onClick={withdraw}>{busy === 'withdraw' ? 'Bezig…' : 'Weghalen'}</button>
           </div>
@@ -101,7 +102,7 @@ export default function SuggestionCard({ brief, pool, PlayBtn, Progress, onUpdat
       {!pushed && !open && (
         <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
           <button type="button" style={btn} onClick={() => setOpen(true)}>Voorstel klaarzetten voor deze klant</button>
-          <span style={{ fontSize: 12, color: '#6B675D', lineHeight: 1.5 }}>Voor klanten met extra aandacht. De klant kiest nog steeds zelf; jouw keuzes staan bovenaan.</span>
+          <span style={HELP_TEXT}>Voor klanten met extra aandacht. De klant kiest nog steeds zelf; jouw keuzes staan bovenaan.</span>
         </div>
       )}
       {open && (
@@ -119,7 +120,7 @@ export default function SuggestionCard({ brief, pool, PlayBtn, Progress, onUpdat
             ))}
           </div>
           {voices.length < MAX_SUGGESTED && (
-            <select value="" onChange={(e) => { if (e.target.value) toggle(voices, setVoices, e.target.value); }} style={{ ...field, width: 'auto', background: '#fff' }} aria-label="Stem toevoegen">
+            <select value="" onChange={(e) => { if (e.target.value) toggle(voices, setVoices, e.target.value); }} style={{ ...field, width: 'auto', minWidth: 200 }} aria-label="Stem toevoegen">
               <option value="">{pool ? '+ Stem toevoegen' : 'Bibliotheek laden…'}</option>
               {poolVoices.filter((v) => !voices.includes(v.id)).map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
             </select>
@@ -155,7 +156,7 @@ export default function SuggestionCard({ brief, pool, PlayBtn, Progress, onUpdat
                           <div style={{ fontWeight: on ? 700 : 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{t.title}</div>
                           {t.artist && <div style={{ fontSize: 11.5, color: '#6B675D' }}>{t.artist}</div>}
                         </div>
-                        <button type="button" disabled={full} onClick={() => toggle(music, setMusic, t.id)} style={{ ...btn, padding: '5px 10px', fontSize: 12, background: on ? '#FBF0C8' : '#fff' }}>{on ? '✓ Gekozen' : '+ Kiezen'}</button>
+                        <button type="button" disabled={full} onClick={() => toggle(music, setMusic, t.id)} style={{ ...BTN_SMALL, minWidth: 96, background: on ? '#FBF0C8' : '#fff' }}>{on ? '✓ Gekozen' : '+ Kiezen'}</button>
                       </div>
                     );
                   })}
@@ -165,14 +166,14 @@ export default function SuggestionCard({ brief, pool, PlayBtn, Progress, onUpdat
           </div>
 
           <div style={label}>Notitie voor de klant (optioneel)</div>
-          <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} style={{ ...field, resize: 'vertical' }} placeholder="Bijvoorbeeld: wij denken aan Sanne, past bij jullie toon" />
+          <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} style={TEXTAREA} placeholder="Bijvoorbeeld: wij denken aan Sanne, past bij jullie toon" />
 
           <div style={label}>Voorproefje (optioneel)</div>
           <input value={demoLink} onChange={(e) => setDemoLink(e.target.value)} placeholder="Frame.io-link naar de demo" style={field} aria-label="Demo-link" />
           {demoLink.trim() && (
             <label style={{ display: 'block', fontSize: 12, color: '#5C5850', marginTop: 8 }}>
               Demo met:{' '}
-              <select value={demoWith} onChange={(e) => setDemoWith(e.target.value)} style={{ border: '1px solid #D4CFC0', borderRadius: 8, padding: '6px 8px', fontSize: 13, background: '#fff' }}>
+              <select value={demoWith} onChange={(e) => setDemoWith(e.target.value)} style={{ ...INPUT, width: 'auto' }}>
                 {Object.keys(DEMO_WITH).map((k) => <option key={k} value={k}>{DEMO_WITH[k]}</option>)}
               </select>
             </label>
@@ -184,7 +185,7 @@ export default function SuggestionCard({ brief, pool, PlayBtn, Progress, onUpdat
           </label>
           {error && <div style={{ fontSize: 12.5, color: '#C2513F', marginBottom: 6 }}>{error}</div>}
           <div style={{ display: 'flex', gap: 8 }}>
-            <button type="button" disabled={!!busy || (!voices.length && !music.length)} onClick={push} style={{ ...btn, background: '#1D1D1D', color: '#fff', borderColor: '#1D1D1D', opacity: !voices.length && !music.length ? 0.5 : 1 }}>{busy === 'push' ? 'Bezig…' : 'Push naar klant'}</button>
+            <button type="button" disabled={!!busy || (!voices.length && !music.length)} onClick={push} style={disabledOf(BTN_PRIMARY, !voices.length && !music.length)}>{busy === 'push' ? 'Bezig…' : 'Push naar klant'}</button>
             <button type="button" disabled={!!busy} onClick={() => setOpen(false)} style={btn}>Annuleren</button>
           </div>
         </div>

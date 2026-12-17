@@ -4,6 +4,10 @@ import { buildReportData } from '../../../lib/reports';
 import PageHeader from '../../../components/PageHeader';
 import DashboardSidebar, { DASHBOARD_SHELL_STYLES } from '../../../components/DashboardSidebar';
 import { isRealBrief } from '../../../lib/briefState.js';
+import { BTN_PRIMARY } from '../../../components/ui';
+
+// Dutch decimals: 44,4 not 44.4
+const nl = (n) => String(n).replace('.', ',');
 
 // Real, changing data — never statically cache this page.
 export const dynamic = 'force-dynamic';
@@ -37,7 +41,7 @@ function BreakdownCard({ title, rows, emptyLabel }) {
             <div key={r.key || r.label}>
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12.5, marginBottom: 4 }}>
                 <span style={{ color: '#383209' }}>{r.label}</span>
-                <span style={{ color: '#6B675D' }}>{r.count} · {r.pct}%</span>
+                <span style={{ color: '#6B675D' }}>{r.count} · {nl(r.pct)}%</span>
               </div>
               <div style={{ background: '#EEECE3', borderRadius: 999, height: 8, overflow: 'hidden' }}>
                 <div style={{ width: `${Math.max(r.pct, r.count > 0 ? 2 : 0)}%`, background: r.color, height: '100%', borderRadius: 999 }} />
@@ -154,8 +158,7 @@ export default async function ReportsPage({ searchParams }) {
           <a
             href={exportHref}
             style={{
-              fontSize: 13, fontWeight: 600, color: '#1D1D1D', background: '#E6C858', textDecoration: 'none',
-              borderRadius: 999, padding: '10px 18px', whiteSpace: 'nowrap',
+              ...BTN_PRIMARY, textDecoration: 'none', display: 'inline-flex', alignItems: 'center', whiteSpace: 'nowrap',
             }}
           >
             ⬇ Exporteer {hasRange ? 'deze periode' : 'alle briefs'} (CSV)
@@ -200,16 +203,16 @@ export default async function ReportsPage({ searchParams }) {
           <StatTile label="Nieuw deze maand" value={report.newThisMonth} color="#1F6F8C" />
           <StatTile
             label="Scripts goedgekeurd"
-            value={report.approvalRate === null ? 'n.v.t.' : `${report.approvalRate}%`}
+            value={report.approvalRate === null ? 'n.v.t.' : `${nl(report.approvalRate)}%`}
             color="#1D7A46"
           />
-          <StatTile label="Gem. hergeneraties per brief" value={report.avgRegenerations} color="#6E5410" />
+          <StatTile label="Gem. hergeneraties per brief" value={nl(report.avgRegenerations)} color="#6E5410" />
         </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 14, marginBottom: 20 }} className="tfa-stats-grid-2">
           <StatTile
             label="Gem. doorlooptijd tot klaar"
-            value={report.avgTurnaroundDays === null ? 'n.v.t.' : `${report.avgTurnaroundDays}d`}
+            value={report.avgTurnaroundDays === null ? 'n.v.t.' : `${nl(report.avgTurnaroundDays)} dagen`}
             color="#1D7A46"
           />
           <StatTile label="Over deadline (nog niet klaar)" value={report.overdueCount} color={report.overdueCount > 0 ? '#C2513F' : '#1D1D1D'} />

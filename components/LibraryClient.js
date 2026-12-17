@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { BTN_PRIMARY } from './ui';
 import { upload } from '@vercel/blob/client';
 import PlaylistManager from './PlaylistManager';
 import {
@@ -845,19 +846,23 @@ function BrowsePanel({ kind, items, categories, allTags, onAddTag, selectedIds, 
           <input type="checkbox" checked={allVisibleSelected} disabled={!filtered.length} onChange={toggleSelectAll} style={{ width: 15, height: 15, accentColor: '#E6C858', cursor: 'pointer' }} />
           Selecteer alles
         </label>
-        <span style={{ fontSize: 12.5, color: '#55514A' }}>{selectedIds.size} geselecteerd</span>
-        <button
-          type="button"
-          disabled={selectedIds.size === 0 || bulkBusy}
-          onClick={onBulkDelete}
-          style={{
-            marginLeft: 'auto', border: 'none', borderRadius: 8, padding: '9px 14px', fontSize: 12.5, fontWeight: 600,
-            background: selectedIds.size === 0 ? '#EAE7DE' : '#C2513F', color: selectedIds.size === 0 ? '#55514A' : '#FFFFFF',
-            cursor: selectedIds.size === 0 || bulkBusy ? 'not-allowed' : 'pointer', opacity: bulkBusy ? 0.7 : 1,
-          }}
-        >
-          {bulkBusy ? 'Bezig met verwijderen…' : `Verwijder geselecteerde (${selectedIds.size})`}
-        </button>
+        {selectedIds.size > 0 && (
+          <>
+            <span style={{ fontSize: 12.5, color: '#55514A' }}>{selectedIds.size} geselecteerd</span>
+            <button
+              type="button"
+              disabled={selectedIds.size === 0 || bulkBusy}
+              onClick={onBulkDelete}
+              style={{
+                marginLeft: 'auto', border: 'none', borderRadius: 8, padding: '9px 14px', fontSize: 12.5, fontWeight: 600,
+                background: selectedIds.size === 0 ? '#EAE7DE' : '#C2513F', color: selectedIds.size === 0 ? '#55514A' : '#FFFFFF',
+                cursor: selectedIds.size === 0 || bulkBusy ? 'not-allowed' : 'pointer', opacity: bulkBusy ? 0.7 : 1,
+              }}
+            >
+              {bulkBusy ? 'Bezig met verwijderen…' : `Verwijder geselecteerde (${selectedIds.size})`}
+            </button>
+          </>
+        )}
       </div>
 
       {selectedIds.size > 0 && (
@@ -1160,8 +1165,7 @@ export default function LibraryClient({ tracks, voices, playlists, defaultTags }
         <button
           type="button"
           onClick={() => setView((v) => (v === 'add' ? 'browse' : 'add'))}
-          className="btn-primary tfa-btn-glow"
-          style={{ marginLeft: 'auto', padding: '9px 18px', fontSize: 13 }}
+          style={{ ...BTN_PRIMARY, marginLeft: 'auto' }}
         >
           {view === 'add' ? '← Terug naar bibliotheek' : `+ ${tab === 'music' ? 'Muziek' : 'Stem'} toevoegen`}
         </button>

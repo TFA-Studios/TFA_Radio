@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { UI, BTN_PRIMARY, BTN_SECONDARY, INPUT, TEXTAREA, HELP_TEXT, LINK, SECTION_DIVIDER, disabledOf } from './ui';
 import { messagesOf, staffUnreadMessages, MESSAGE_TOPICS, VIA_CHANNELS, MAX_MESSAGE_LENGTH } from '../lib/messages';
 
 // The Berichten tab: the whole conversation with the client for one brief, and
@@ -16,8 +17,8 @@ function when(iso) {
   }
 }
 
-const field = { width: '100%', boxSizing: 'border-box', border: '1px solid #D4CFC0', borderRadius: 8, padding: '10px 12px', fontSize: 13.5, lineHeight: 1.5, fontFamily: 'inherit', resize: 'vertical', background: '#FFFFFF', color: '#1D1D1D' };
-const selectSty = { width: 'auto', border: '1px solid #D4CFC0', borderRadius: 8, padding: '8px 10px', fontSize: 13, background: '#FFFFFF', color: '#1D1D1D' };
+const field = TEXTAREA;
+const selectSty = { ...INPUT, width: 'auto' };
 
 export default function MessagesPanel({ brief, cardStyle, initialTopic, onUpdated, onLockScript }) {
   const list = messagesOf(brief);
@@ -66,8 +67,8 @@ export default function MessagesPanel({ brief, cardStyle, initialTopic, onUpdate
 
   return (
     <div style={cardStyle} data-live-refresh="1">
-      <div style={{ fontSize: 12, color: '#5C5850', lineHeight: 1.55, marginBottom: 14 }}>
-        Alles wat je de klant wilt laten weten schrijf je hier, zodat het gesprek in SpotFlow blijft. De klant krijgt een korte e-mail met een link naar de eigen pagina en reageert daar. Antwoorden per e-mail worden niet gelezen.
+      <div style={{ ...HELP_TEXT, marginBottom: 14 }}>
+        Alles wat je de klant wilt laten weten schrijf je hier. De klant krijgt een korte e-mail met een link en reageert op de eigen pagina. Antwoorden per e-mail worden niet gelezen.
       </div>
 
       {list.length === 0 ? (
@@ -86,7 +87,7 @@ export default function MessagesPanel({ brief, cardStyle, initialTopic, onUpdate
                   </div>
                   <div style={{ fontSize: 13.5, lineHeight: 1.6, color: '#1D1D1D', whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{m.text}</div>
                   {!mine && m.topic === 'script' && onLockScript && brief.scriptsReleasedAt && !brief.finalizedAt && !brief.scriptLockedAt && (
-                    <button type="button" onClick={onLockScript} style={{ marginTop: 6, border: 0, background: 'transparent', padding: 0, fontSize: 12, fontWeight: 600, color: '#383209', textDecoration: 'underline', cursor: 'pointer' }}>Script vastzetten op basis hiervan</button>
+                    <button type="button" onClick={onLockScript} style={{ ...LINK, marginTop: 6 }}>Script vastzetten op basis hiervan</button>
                   )}
                 </div>
               </div>
@@ -122,7 +123,7 @@ export default function MessagesPanel({ brief, cardStyle, initialTopic, onUpdate
           type="button"
           disabled={!text.trim() || !!busy}
           onClick={async () => { if (await post({ text, topic, notify: notify && hasEmail }, 'send')) setText(''); }}
-          style={{ marginLeft: 'auto', background: text.trim() ? '#1D1D1D' : '#C9C5B8', color: '#FFFFFF', border: 'none', borderRadius: 8, fontWeight: 600, fontSize: 13.5, padding: '10px 20px', cursor: text.trim() && !busy ? 'pointer' : 'default' }}
+          style={{ ...disabledOf(BTN_PRIMARY, !text.trim() || !!busy), marginLeft: 'auto' }}
         >
           {busy === 'send' ? 'Versturen…' : 'Bericht versturen'}
         </button>
@@ -130,18 +131,18 @@ export default function MessagesPanel({ brief, cardStyle, initialTopic, onUpdate
       {!hasEmail && <div style={{ marginTop: 8, fontSize: 12, color: '#8A6A12' }}>Er is geen e-mailadres bekend. Het bericht staat wel op de pagina van de klant.</div>}
       {note && <div role="status" style={{ marginTop: 10, fontSize: 12.5, fontWeight: 500, color: note.ok ? '#1F6B4A' : '#C2513F' }}>{note.text}</div>}
 
-      <div style={{ borderTop: '1px solid #ECE9DF', marginTop: 18, paddingTop: 12 }}>
+      <div style={SECTION_DIVIDER}>
         <button
           type="button"
           onClick={() => setShowLog((v) => !v)}
           aria-expanded={showLog}
-          style={{ border: 0, background: 'transparent', padding: 0, fontSize: 12.5, fontWeight: 600, color: '#383209', cursor: 'pointer', textDecoration: 'underline' }}
+          style={LINK}
         >
           {showLog ? 'Verberg' : 'Feedback van de klant toevoegen (buiten SpotFlow ontvangen)'}
         </button>
         {showLog && (
           <div style={{ marginTop: 10 }}>
-            <div style={{ fontSize: 12, color: '#5C5850', lineHeight: 1.5, marginBottom: 8 }}>
+            <div style={{ ...HELP_TEXT, marginBottom: 8 }}>
               Gaf de klant feedback per e-mail, in Frame.io of aan de telefoon? Plak of typ het hier. Het komt in dit gesprek en de historie, en er gaat niets naar de klant.
             </div>
             <textarea value={logText} onChange={(e) => setLogText(e.target.value.slice(0, MAX_MESSAGE_LENGTH))} rows={3} placeholder="Wat zei de klant?" aria-label="Feedback van de klant" style={field} />
@@ -153,7 +154,7 @@ export default function MessagesPanel({ brief, cardStyle, initialTopic, onUpdate
                 type="button"
                 disabled={!logText.trim() || !!busy}
                 onClick={async () => { if (await post({ onBehalf: true, via: logVia, text: logText, topic }, 'log')) { setLogText(''); } }}
-                style={{ border: '1px solid #D4CFC0', background: '#FFFFFF', borderRadius: 8, fontWeight: 600, fontSize: 13, padding: '8px 14px', cursor: logText.trim() && !busy ? 'pointer' : 'default', color: '#1D1D1D' }}
+                style={disabledOf(BTN_SECONDARY, !logText.trim() || !!busy)}
               >
                 {busy === 'log' ? 'Toevoegen…' : 'Toevoegen aan dossier'}
               </button>
